@@ -1,0 +1,55 @@
+name: RANI PostgreSQL worker concurrency
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'apps/api/**'
+      - 'scripts/run_postgres_concurrency_test.sh'
+      - '.github/workflows/rani-postgres-concurrency.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rani-postgres-concurrency-test
+  cancel-in-progress: false
+
+jobs:
+  postgres-worker-concurrency:
+    name: Two-worker PostgreSQL integration test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RANI_TEST_POSTGRES_URL: ${{ secrets.RANI_TEST_POSTGRES_URL }}
+    steps:
+      - name: Check out RANI
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: apps/api/pyproject.toml
+
+      - name: Verify test database secret exists
+        shell: bash
+        run: |
+          if [[ -z "${RANI_TEST_POSTGRES_URL:-}" ]]; then
+            echo "Missing repository secret RANI_TEST_POSTGRES_URL." >&2
+            exit 2
+          fi
+          if [[ "$RANI_TEST_POSTGRES_URL" != postgresql+psycopg://* && "$RANI_TEST_POSTGRES_URL" != postgresql://* ]]; then
+            echo "RANI_TEST_POSTGRES_URL must be a PostgreSQL URL." >&2
+            exit 2
+          fi
+
+      - name: Install API test dependencies and Psycopg binary driver
+        run: python -m pip install --upgrade pip && python -m pip install -e 'apps/api[dev,postgres]'
+
+      - name: Verify Psycopg binary implementation
+        run: python -c "import psycopg; assert psycopg.pq.__impl__ == 'binary', psycopg.pq.__impl__; print('psycopg', psycopg.__version__, 'implementation', psycopg.pq.__impl__)"
+
+      - name: Apply migrations and run the actual two-worker test
+        run: ./scripts/run_postgres_concurrency_test.sh
