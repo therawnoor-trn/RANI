@@ -1,8 +1,31 @@
-# pytest cache directory #
+# RANI
 
-This directory contains data from the pytest's cache plugin,
-which provides the `--lf` and `--ff` options, as well as the `cache` fixture.
+RANI is the user-facing AI operations and communications platform. This repository contains the API, web application, database migrations, tests, and deployment configuration.
 
-**Do not** commit this to version control.
+## Layout
+- `app/` — FastAPI backend and orchestration services
+- `migrations/` — Alembic database migrations
+- `web/` — Next.js web application and server-side API proxy
+- `tests/` — backend and security tests
 
-See [the docs](https://docs.pytest.org/en/stable/how-to/cache.html) for more information.
+## Local development
+Requirements: Python 3.11+, Node.js 22+, PostgreSQL 16+, and Docker Compose.
+
+1. Copy `.env.example` to `.env`; keep development-only values local.
+2. Start PostgreSQL: `docker compose up -d postgres`.
+3. Install API dependencies: `pip install -e ".[dev,postgres]"`.
+4. Apply migrations: `alembic upgrade head`.
+5. Start API: `uvicorn app.main:app --reload`.
+6. Start web: `cd web && npm install && npm run dev`.
+
+API health: `/health`. Web health: `/api/health`.
+
+## Deployment
+- API + webhook worker: Railway, using the repository-root `Dockerfile`.
+- Web: Vercel, project root directory `web`.
+- Database: Neon PostgreSQL.
+
+Production requires unique API/app secrets, a valid Fernet credential-encryption key, PostgreSQL credentials, HTTPS public URLs, and a configured OIDC identity provider. Never commit `.env` or provider credentials.
+
+## Tests
+`pytest` runs the API suite. The real two-worker PostgreSQL concurrency test is opt-in and requires a dedicated disposable database through `RANI_TEST_POSTGRES_URL`; never point it at production.

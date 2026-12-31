@@ -1,6 +1,4 @@
 services:
-  # Isolated database used only by the opt-in PostgreSQL concurrency test.
-  # It has its own volume and host port; it never shares the development DB.
   postgres-test:
     image: postgres:16-alpine
     profiles: ["test"]
@@ -8,10 +6,8 @@ services:
       POSTGRES_DB: rani_concurrency_test
       POSTGRES_USER: rani_test
       POSTGRES_PASSWORD: rani_test_local_only
-    ports:
-      - "127.0.0.1:55432:5432"
-    volumes:
-      - rani_postgres_test:/var/lib/postgresql/data
+    ports: ["127.0.0.1:55432:5432"]
+    volumes: [rani_postgres_test:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U rani_test -d rani_concurrency_test"]
       interval: 3s
@@ -21,25 +17,21 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-omni}
-      POSTGRES_USER: ${POSTGRES_USER:-omni}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-omni_dev_only_change_me}
-    ports:
-      - "127.0.0.1:5432:5432"
-    volumes:
-      - omni_postgres:/var/lib/postgresql/data
+      POSTGRES_DB: ${POSTGRES_DB:-rani}
+      POSTGRES_USER: ${POSTGRES_USER:-rani}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rani_dev_only_change_me}
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [rani_postgres:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-omni} -d ${POSTGRES_DB:-omni}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rani} -d ${POSTGRES_DB:-rani}"]
       interval: 5s
-      timeout: 5s
+      timeout: 3s
       retries: 15
 
   redis:
     image: redis:7-alpine
-    ports:
-      - "127.0.0.1:6379:6379"
-    volumes:
-      - omni_redis:/data
+    ports: ["127.0.0.1:6379:6379"]
+    volumes: [rani_redis:/data]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -50,10 +42,10 @@ services:
     init: true
     build:
       context: .
-      dockerfile: apps/api/Dockerfile
+      dockerfile: Dockerfile
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-omni}:${POSTGRES_PASSWORD:-omni_dev_only_change_me}@postgres:5432/${POSTGRES_DB:-omni}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-rani}:${POSTGRES_PASSWORD:-rani_dev_only_change_me}@postgres:5432/${POSTGRES_DB:-rani}
       API_KEY: ${API_KEY:-dev-only-change-me}
       APP_SECRET: ${APP_SECRET:-dev-only-change-this-secret}
       ALLOW_DEV_ACTOR_HEADER: ${ALLOW_DEV_ACTOR_HEADER:-true}
@@ -73,8 +65,7 @@ services:
       META_APP_ID: ${META_APP_ID:-}
       META_APP_SECRET: ${META_APP_SECRET:-}
       META_OAUTH_REDIRECT_URI: ${META_OAUTH_REDIRECT_URI:-http://localhost:8000/v1/connections/meta/callback}
-    ports:
-      - "127.0.0.1:8000:8000"
+    ports: ["127.0.0.1:8000:8000"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -88,11 +79,11 @@ services:
     init: true
     build:
       context: .
-      dockerfile: apps/api/Dockerfile
+      dockerfile: Dockerfile
     command: ["python", "-m", "app.services.webhook_worker"]
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-omni}:${POSTGRES_PASSWORD:-omni_dev_only_change_me}@postgres:5432/${POSTGRES_DB:-omni}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-rani}:${POSTGRES_PASSWORD:-rani_dev_only_change_me}@postgres:5432/${POSTGRES_DB:-rani}
       API_KEY: ${API_KEY:-dev-only-change-me}
       APP_SECRET: ${APP_SECRET:-dev-only-change-this-secret}
       CREDENTIAL_ENCRYPTION_KEY: ${CREDENTIAL_ENCRYPTION_KEY:-}
@@ -104,15 +95,14 @@ services:
   web:
     init: true
     build:
-      context: ./apps/web
+      context: ./web
       dockerfile: Dockerfile
     environment:
       NODE_ENV: production
       RANI_API_BASE_URL: http://api:8000
       RANI_API_KEY: ${API_KEY:-dev-only-change-me}
       RANI_API_PUBLIC_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
-    ports:
-      - "127.0.0.1:3000:3000"
+    ports: ["127.0.0.1:3000:3000"]
     depends_on:
       api:
         condition: service_healthy
@@ -124,5 +114,5 @@ services:
 
 volumes:
   rani_postgres_test:
-  omni_postgres:
-  omni_redis:
+  rani_postgres:
+  rani_redis:
