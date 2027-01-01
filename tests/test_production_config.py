@@ -31,6 +31,17 @@ def test_valid_production_configuration_is_accepted():
     settings = Settings(**valid_production_settings())
     assert settings.environment == "production"
 
+def test_email_password_production_can_run_without_google_oidc():
+    settings = Settings(**valid_production_settings(
+        oidc_issuer="", oidc_client_id="", oidc_client_secret="", oidc_redirect_uri=""
+    ))
+    assert settings.environment == "production"
+    assert settings.oidc_issuer == ""
+
+def test_partial_google_oidc_configuration_is_rejected():
+    with pytest.raises(ValidationError, match="OIDC issuer, client ID, and client secret must be configured together"):
+        Settings(**valid_production_settings(oidc_client_id=""))
+
 @pytest.mark.parametrize("override", [
     {"api_key": "dev-only-change-me"},
     {"app_secret": "dev-only-change-this-secret"},
@@ -43,9 +54,7 @@ def test_valid_production_configuration_is_accepted():
     {"web_base_url": "http://app.example.com"},
     {"credential_encryption_key": ""},
     {"credential_encryption_key": "not-a-fernet-key"},
-    {"oidc_issuer": ""},
-    {"oidc_client_id": ""},
-    {"oidc_client_secret": ""},
+    {"oidc_issuer": "http://accounts.google.com"},
     {"oidc_redirect_uri": "http://api.example.com/v1/auth/oidc/callback"},
     {"smtp_host": ""},
     {"smtp_username": ""},
