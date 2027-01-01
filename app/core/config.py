@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     meta_app_secret: str = ""
     meta_oauth_redirect_uri: str = "http://localhost:8000/v1/connections/meta/callback"
     webhook_verify_token: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_starttls: bool = True
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @model_validator(mode="after")
