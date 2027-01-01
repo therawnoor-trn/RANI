@@ -11,6 +11,7 @@ import app.models  # register all ORM tables
 from app.db.base import Base
 from app.models.account_token import AccountToken
 from app.models.identity import User, Workspace, WorkspaceMember
+from app.models.session import UserSession
 from app.services.onboarding import ensure_personal_workspace
 from app.api.routes import native_auth
 from app.services.sessions import resolve_session
@@ -51,7 +52,7 @@ def capture_tokens(monkeypatch):
     return issued
 
 
-def test_register_creates_workspace_and_authenticated_session_without_email(db, monkeypatch):
+def test_register_creates_workspace_without_signing_user_in_or_sending_email(db, monkeypatch):
     issued = capture_tokens(monkeypatch)
     result = native_auth.register(
         native_auth.RegisterInput(
@@ -62,8 +63,8 @@ def test_register_creates_workspace_and_authenticated_session_without_email(db, 
         request(),
         db,
     )
-    assert "signed in" in result["message"].lower()
-    assert result["session_token"]
+    assert "sign in" in result["message"].lower()
+    assert "session_token" not in result
     user = db.scalar(select(User).where(User.email == "person@example.com"))
     assert user is not None
     assert user.email_verified_at is not None
@@ -71,7 +72,7 @@ def test_register_creates_workspace_and_authenticated_session_without_email(db, 
     assert membership is not None
     assert membership.role == "owner"
     assert issued == []
-    assert resolve_session(db, result["session_token"]) is not None
+    assert db.scalar(select(UserSession).where(UserSession.user_id == user.id)) is None
 
 
 def test_password_reset_is_single_use_and_updates_password(db, monkeypatch):
