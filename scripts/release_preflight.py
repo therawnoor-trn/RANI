@@ -41,14 +41,16 @@ def check_frontend_lockfile() -> dict[str, Any]:
     if not isinstance(lock, dict):
         return {"ok": False, "detail": "Frontend package-lock.json must be an object"}
 
+    if lock.get("name") != manifest.get("name"):
+        return {"ok": False, "detail": "Frontend lockfile name does not match package.json"}
+
     packages = lock.get("packages")
     if not isinstance(packages, dict):
         return {"ok": False, "detail": "Frontend lockfile packages field must be an object"}
     root_package = packages.get("")
     if not isinstance(root_package, dict):
         return {"ok": False, "detail": "Frontend lockfile root packages metadata is missing"}
-
-    if lock.get("name") != manifest.get("name") or root_package.get("name") != manifest.get("name"):
+    if root_package.get("name") not in (None, manifest.get("name")):
         return {"ok": False, "detail": "Frontend lockfile name does not match package.json"}
     for section in ("dependencies", "devDependencies", "optionalDependencies"):
         if manifest.get(section, {}) != root_package.get(section, {}):
