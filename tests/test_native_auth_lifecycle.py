@@ -191,6 +191,7 @@ def test_eighth_failed_login_locks_account(db):
         with pytest.raises(HTTPException) as denied:
             native_auth.login(wrong, request(), db)
         assert denied.value.status_code == 401
+    db.refresh(user)
     assert user.locked_until is not None
     with pytest.raises(HTTPException) as locked:
         native_auth.login(
