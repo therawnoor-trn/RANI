@@ -201,7 +201,7 @@ def complete_password_reset(payload: ResetCompleteInput, db: Session = Depends(g
         AccountToken.id == row.id,
         AccountToken.consumed_at.is_(None),
         AccountToken.expires_at > now,
-    ).values(consumed_at=now))
+    ).values(consumed_at=now).execution_options(synchronize_session=False))
     if consumed.rowcount != 1:
         db.rollback()
         raise HTTPException(status_code=400, detail="Password reset link is invalid, expired, or already used")
