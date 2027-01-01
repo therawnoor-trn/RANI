@@ -70,47 +70,31 @@ def _send_link(user: User, token: str, purpose: str) -> bool:
     return send_account_email(user.email, subject, body)
 
 
-@router.post("/register", status_code=202)
+@router.post("/register", status_code=201)
 def register(payload: RegisterInput, request: Request, db: Session = Depends(get_db)):
     email = _email(payload.email)
     if db.scalar(select(User.id).where(User.email == email)):
-        # Do not disclose whether an account exists.
-        return {"message": "If the address can be registered, a verification email will be sent."}
+        raise HTTPException(status_code=409, detail="An account with this email already exists. Sign in instead.")
     user = User(id=str(uuid4()), email=email, display_name=(payload.display_name or "").strip()[:160] or None,
-        password_hash=hash_password(payload.password), failed_login_attempts=0)
+        password_hash=hash_password(payload.password), email_verified_at=datetime.now(timezone.utc), failed_login_attempts=0)
     db.add(user)
     try:
         db.flush()
         ensure_personal_workspace(db, user)
-        token = _new_token(db, user, "verify", timedelta(hours=24))
+        session_token, session = issue_session(db, user.id, user_agent=request.headers.get("user-agent"), ip_hint=request.client.host if request.client else None)
         db.commit()
     except Exception:
         db.rollback()
         raise HTTPException(status_code=409, detail="Account could not be created. Please try again.")
-    delivered = _send_link(user, token, "verify")
-    return {"message": "Account created. Check your email for verification." if delivered else "Account created, but email delivery is not configured. Contact the RANI administrator to enable verification email delivery."}
+    return {"message": "Account created. You are signed in.", "session_token": session_token, "expires_at": session.expires_at,
+        "user": {"id": user.id, "email": user.email, "display_name": user.display_name}}
 
 
 @router.post("/verification/request", status_code=202)
-def request_verification(payload: ResetRequestInput, db: Session = Depends(get_db)):
-    email = _email(payload.email)
-    user = db.scalar(select(User).where(User.email == email).with_for_update())
-    if user and user.password_hash and user.email_verified_at is None:
-        now = datetime.now(timezone.utc)
-        latest = db.scalar(select(AccountToken).where(
-            AccountToken.user_id == user.id,
-            AccountToken.purpose == "verify",
-            AccountToken.consumed_at.is_(None),
-        ).order_by(AccountToken.created_at.desc()))
-        latest_created = latest.created_at if latest else None
-        if latest_created and latest_created.tzinfo is None:
-            latest_created = latest_created.replace(tzinfo=timezone.utc)
-        if latest_created is None or latest_created <= now - timedelta(minutes=2):
-            token = _new_token(db, user, "verify", timedelta(hours=24))
-            db.commit()
-            _send_link(user, token, "verify")
-    # Same response for unknown, verified, and pending accounts.
-    return {"message": "If an eligible account needs verification, a new email will be sent."}
+def request_verification(payload: ResetRequestInput):
+    # Email verification is intentionally disabled for native password accounts.
+    _email(payload.email)
+    return {"message": "Email verification is not required for RANI accounts."}
 
 
 @router.post("/verify-email")
@@ -157,8 +141,6 @@ def login(payload: LoginInput, request: Request, db: Session = Depends(get_db)):
         ).execution_options(synchronize_session=False))
         db.commit()
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
-    if user.email_verified_at is None:
-        raise HTTPException(status_code=403, detail="Verify your email before signing in")
     user.failed_login_attempts = 0
     user.locked_until = None
     token, session = issue_session(db, user.id, user_agent=request.headers.get("user-agent"), ip_hint=request.client.host if request.client else None)
