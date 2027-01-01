@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+type AuthUser = { id: string; email: string; display_name?: string | null };
 type Section = "Overview" | "Inbox" | "Connections" | "Approvals" | "Activity" | "Notifications" | "Your Queen" | "Personal Agent";
 type WorkspaceSummary = { mode: "preview" | "live" | "unavailable"; reason?: string; accounts?: Array<{ id: string; provider: string; status: string; display_label?: string | null }>; conversations?: Array<{ id: string; provider: string; participant_name?: string | null; participant_id: string; account_id?: string; last_message_preview?: string | null; gmail_subject?: string | null; gmail_reply_ready?: boolean; last_message_at: string }>; approvals?: Array<{ id: string; provider: string; action: string; status: string; payload: Record<string, string>; payload_hash?: string; requested_by?: string; approved_by?: string | null; expires_at?: string; executed_at?: string | null; failure_code?: string | null; delivery_status?: string; delivery_updated_at?: string | null; provider_message_id?: string | null }> };
 type LiveMessage = { id: string; provider: string; direction: string; sender_name?: string | null; sender_id?: string | null; body?: string | null; content_type?: string | null; timestamp: string };
@@ -24,6 +25,7 @@ const nav: Section[] = ["Overview", "Inbox", "Connections", "Approvals", "Activi
 export default function Home() {
   const [section, setSection] = useState<Section>("Inbox");
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [selected, setSelected] = useState("c1");
   const [query, setQuery] = useState("");
@@ -77,6 +79,21 @@ export default function Home() {
   const [waPhoneId, setWaPhoneId] = useState("");
   const [waToken, setWaToken] = useState("");
   const [waLabel, setWaLabel] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/rani/auth/session", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("RANI session unavailable");
+        return response.json();
+      })
+      .then((data) => {
+        if (!cancelled && data?.user && typeof data.user.email === "string") setAuthUser(data.user as AuthUser);
+      })
+      .catch(() => { if (!cancelled) setAuthUser(null); });
+    return () => { cancelled = true; };
+  }, []);
+  const accountName = authUser?.display_name?.trim() || authUser?.email || "RANI account";
+  const accountInitials = (authUser?.display_name?.trim() || authUser?.email || "R").split(/[\\s@._-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "R";
   useEffect(() => {
     try {
       const saved = window.localStorage.getItem("rani.persona.v1");
@@ -496,11 +513,11 @@ export default function Home() {
         <div className="workspace-switch"><span className="workspace-avatar">R</span><span><b>My workspace</b><small>{workspaceChoices.length ? "Your workspaces" : "Workspace preview"}</small></span>{workspaceChoices.length > 1 ? <select aria-label="Choose workspace" disabled={workspaceSwitching} value={selectedWorkspace} onChange={(event) => switchWorkspace(event.target.value)}>{workspaceChoices.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.kind}</option>)}</select> : <span className="chevron">⌄</span>}</div>
         <div className="nav-label">WORKSPACE</div>
         <nav>{nav.map((item, index) => <button key={item} className={`nav-item ${section === item ? "active" : ""}`} onClick={() => setSection(item)}><span className="nav-icon">{["⌂", "▤", "⌘", "◷", "◴", "♧", "♛", "♡"][index]}</span>{item}{item === "Approvals" && <i className="nav-count">{workspace.mode === "live" ? (workspace.approvals ?? []).filter((a) => a.status === "pending").length : 2}</i>}{item === "Notifications" && notificationUnread > 0 && <i className="nav-count">{notificationUnread}</i>}</button>)}</nav>
-        <div className="sidebar-bottom"><div className="rani-presence"><span className="presence-dot"/><div><b>Your Queen is ready</b><small>AI companion · {persona.personality}</small></div></div><button className="profile"><span className="profile-avatar">TN</span><span><b>Workspace owner</b><small>Settings & account</small></span><span className="chevron">···</span></button></div>
+        <div className="sidebar-bottom"><div className="rani-presence"><span className="presence-dot"/><div><b>Your Queen is ready</b><small>AI companion · {persona.personality}</small></div></div><button className="profile"><span className="profile-avatar">{accountInitials}</span><span><b>{accountName}</b><small>Settings & account</small></span><span className="chevron">···</span></button></div>
       </aside>
 
       <section className="main-area">
-        <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <b>{section}</b></div><div className="top-actions"><span className="preview-pill"><i/> {workspaceLoading ? "CHECKING API" : workspace.mode === "live" ? "LIVE API DATA" : workspace.mode === "unavailable" ? "API UNAVAILABLE" : "PREVIEW MODE"}</span><button className="icon-button" aria-label="Notifications" onClick={() => setSection("Notifications")}>♧{notificationUnread > 0 && <i className="nav-count">{notificationUnread}</i>}</button><div className="account-menu-wrap"><button type="button" className="top-avatar" aria-label="Open account menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)}>TN</button>{accountMenuOpen && <div className="account-menu" role="menu"><div className="account-menu-heading"><b>Workspace owner</b><small>RANI account</small></div><button type="button" role="menuitem" onClick={() => { setAccountMenuOpen(false); setSection("Overview"); }}>Workspace</button><button type="button" role="menuitem" disabled={signingOut} onClick={() => void signOut()}>{signingOut ? "Signing out…" : "Sign out"}</button></div>}</div></div></header>
+        <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <b>{section}</b></div><div className="top-actions"><span className="preview-pill"><i/> {workspaceLoading ? "CHECKING API" : workspace.mode === "live" ? "LIVE API DATA" : workspace.mode === "unavailable" ? "API UNAVAILABLE" : "PREVIEW MODE"}</span><button className="icon-button" aria-label="Notifications" onClick={() => setSection("Notifications")}>♧{notificationUnread > 0 && <i className="nav-count">{notificationUnread}</i>}</button><div className="account-menu-wrap"><button type="button" className="top-avatar" aria-label="Open account menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)}>{accountInitials}</button>{accountMenuOpen && <div className="account-menu" role="menu"><div className="account-menu-heading"><b>{accountName}</b><small>{authUser?.email || "RANI account"}</small></div><button type="button" role="menuitem" onClick={() => { setAccountMenuOpen(false); setSection("Overview"); }}>Workspace</button><button type="button" role="menuitem" disabled={signingOut} onClick={() => void signOut()}>{signingOut ? "Signing out…" : "Sign out"}</button></div>}</div></div></header>
         <div className="page-content">
           {section === "Overview" && <>
             <div className="page-heading"><div><div className="kicker">YOUR QUEEN IS HERE</div><h1>Welcome to your kingdom.</h1><p>Here’s what’s happening across your workspace.</p></div><button className="primary-button" onClick={() => setSection("Connections")}>＋ Connect an app</button></div>
