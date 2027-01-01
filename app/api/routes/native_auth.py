@@ -45,12 +45,12 @@ class ResetCompleteInput(BaseModel):
 
 
 def _client_ip(request: Request) -> str:
-    candidate = request.headers.get("x-rani-client-ip") or request.headers.get("x-real-ip")
-    if candidate:
-        try:
-            return str(ip_address(candidate.strip()))
-        except ValueError:
-            pass
+    for candidate in (request.headers.get("x-rani-client-ip"), request.headers.get("x-real-ip")):
+        if candidate:
+            try:
+                return str(ip_address(candidate.strip()))
+            except ValueError:
+                continue
     return request.client.host if request.client else "unknown"
 def _email(value: str) -> str:
     value = value.strip().lower()
