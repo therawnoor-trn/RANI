@@ -8,8 +8,13 @@ from app.models.identity import User, Workspace, WorkspaceMember
 
 def ensure_personal_workspace(db: Session, user: User) -> Workspace:
     """Give every authenticated account a private default workspace."""
+    # Serialize first-workspace creation for this account on PostgreSQL.
+    db.scalar(select(User.id).where(User.id == user.id).with_for_update())
     membership = db.scalar(
-        select(WorkspaceMember).where(WorkspaceMember.user_id == user.id).limit(1)
+        select(WorkspaceMember)
+        .join(Workspace, Workspace.id == WorkspaceMember.workspace_id)
+        .where(WorkspaceMember.user_id == user.id, Workspace.kind == "personal")
+        .limit(1)
     )
     if membership is not None:
         workspace = db.get(Workspace, membership.workspace_id)
