@@ -80,7 +80,7 @@ def register(payload: RegisterInput, request: Request, db: Session = Depends(get
     if db.scalar(select(User.id).where(User.email == email)):
         raise HTTPException(status_code=409, detail="Unable to create account with these details.")
     user = User(id=str(uuid4()), email=email, display_name=(payload.display_name or "").strip()[:160] or None,
-        password_hash=hash_password(payload.password), email_verified_at=datetime.now(timezone.utc), failed_login_attempts=0)
+        password_hash=hash_password(payload.password), email_verified_at=None, failed_login_attempts=0)
     db.add(user)
     try:
         db.flush()
