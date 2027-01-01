@@ -1,6 +1,6 @@
 # RANI authentication release runbook
 
-This release adds native email/password account authentication. Google OIDC is optional and remains disabled until RANI has a verified domain and a configured Google OAuth client.
+This release adds native email/password account authentication. Signup does not verify the submitted email and leaves email_verified_at unset. The OIDC callback refuses to auto-link an unverified native password account; future Google linking must use an authenticated, explicit account-link flow. Google OIDC remains disabled until RANI has a verified domain and a configured Google OAuth client.
 
 ## Transactional email provider
 
@@ -93,7 +93,7 @@ Google OIDC can be enabled later by creating a Google OAuth Web application clie
 
 Do not enable the Google button until these settings are live and tested.
 
-## Login abuse protection
+## Production database role gate\n\nThe production Neon branch currently has no dedicated RANI runtime role. Before promotion, create a restricted role for the API with only the required application-table DML and sequence privileges, then set DATABASE_URL to that role. Keep MIGRATION_DATABASE_URL on the owner role for startup migrations only. Do not run the API with the database owner credential. The staging branch already uses a restricted rani_staging role and has been verified against migration 0018.\n\n## Login abuse protection
 
 The API uses database-backed, HMAC-keyed five-minute throttles shared across replicas: login allows 60 attempts per source IP and 10 per email/source-IP pair; registration allows 30 per IP and 5 per pair; password-reset requests allow 30 per IP and 3 per pair. Failed logins are throttled without permanently locking the account, reducing targeted account-denial risk. Only keyed hashes are stored, not raw email addresses or IPs. On public Railway ingress, the edge overwrites X-Real-IP with the visitor IP. The web auth proxy forwards that value as X-RANI-Client-IP over its API-key-authenticated server-to-server call; the API validates the address and never trusts arbitrary X-Forwarded-For values. Private-network callers must be treated as trusted services within the same Railway environment. Database migrations run with a separate owner-role URL; the API runtime keeps its restricted database role.
 
