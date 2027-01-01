@@ -63,14 +63,18 @@ class Settings(BaseSettings):
             if not self.web_base_url.startswith("https://"):
                 problems.append("RANI_WEB_BASE_URL must use HTTPS")
             oidc_values = [self.oidc_issuer, self.oidc_client_id, self.oidc_client_secret]
-            if any(oidc_values) and not all(oidc_values):
-                problems.append("OIDC issuer, client ID, and client secret must be configured together")
+            if not all(oidc_values):
+                problems.append("Google OIDC issuer, client ID, and client secret are required for production sign-in")
             if self.oidc_issuer and not self.oidc_issuer.startswith("https://"):
                 problems.append("RANI_OIDC_ISSUER must use HTTPS")
-            if self.oidc_issuer and not self.oidc_redirect_uri.startswith("https://"):
+            if not self.oidc_redirect_uri.startswith("https://"):
                 problems.append("RANI_OIDC_REDIRECT_URI must use HTTPS")
-            if not all((self.smtp_host, self.smtp_from)):
-                problems.append("SMTP host and sender address are required for account verification and recovery")
+            if not all((self.smtp_host, self.smtp_from, self.smtp_username, self.smtp_password)):
+                problems.append("SMTP host, authenticated credentials, and verified sender are required for account verification and recovery")
+            if self.smtp_port not in (587, 2525):
+                problems.append("RANI_SMTP_PORT must be 587 or 2525")
+            if not self.smtp_starttls:
+                problems.append("RANI_SMTP_STARTTLS must be true for production SMTP")
             if not self.credential_encryption_key:
                 problems.append("RANI_CREDENTIAL_ENCRYPTION_KEY is required")
             else:
