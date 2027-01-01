@@ -33,12 +33,17 @@ def _consume(db: Session, key: str, now: datetime, limit: int) -> bool:
     db.commit()
     return attempts <= limit
 
-def check_login_rate_limit(db: Session, email: str, ip: str) -> bool:
+def check_auth_rate_limit(db: Session, action: str, email: str, ip: str, *, ip_limit: int = 60, pair_limit: int = 10) -> bool:
+    """Apply action-specific source and email/source throttles without storing PII."""
     now = datetime.now(timezone.utc)
     db.execute(delete(AuthLoginAttempt).where(AuthLoginAttempt.window_started_at < now - timedelta(days=1)))
-    ip_allowed = _consume(db, _bucket_hash("ip", "", ip), now, IP_LIMIT)
-    pair_allowed = _consume(db, _bucket_hash("email-ip", email, ip), now, EMAIL_IP_LIMIT)
+    ip_allowed = _consume(db, _bucket_hash(action + "-ip", "", ip), now, ip_limit)
+    pair_allowed = _consume(db, _bucket_hash(action + "-email-ip", email, ip), now, pair_limit)
     return ip_allowed and pair_allowed
+
+def check_login_rate_limit(db: Session, email: str, ip: str) -> bool:
+    """Limit one source IP and each email/IP pair without locking the account itself."""
+    return check_auth_rate_limit(db, "login", email, ip, ip_limit=60, pair_limit=10)
 
 def clear_login_email_bucket(db: Session, email: str, ip: str) -> None:
     key = _bucket_hash("email-ip", email, ip)
