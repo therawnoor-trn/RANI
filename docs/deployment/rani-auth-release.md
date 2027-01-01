@@ -41,7 +41,8 @@ Configure these on production rani-api:
 | Variable | Required value |
 | --- | --- |
 | ENVIRONMENT | production |
-| DATABASE_URL | Runtime Neon PostgreSQL URL using the restricted application role and psycopg driver |\n| MIGRATION_DATABASE_URL | Neon PostgreSQL URL using the database owner role; used only for Alembic migrations and unset before the API process starts |
+| DATABASE_URL | Runtime Neon PostgreSQL URL using the restricted application role and psycopg driver |
+| MIGRATION_DATABASE_URL | Neon PostgreSQL URL using the database owner role; used only for Alembic migrations and unset before the API process starts |
 | API_KEY | Existing unique secret, at least 32 characters |
 | APP_SECRET | Existing unique secret, at least 32 characters |
 | CREDENTIAL_ENCRYPTION_KEY | Existing valid Fernet key |
