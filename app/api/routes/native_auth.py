@@ -6,12 +6,13 @@ from secrets import token_urlsafe
 import re
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select, delete, update
+from sqlalchemy import select, delete, update, case
 from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.db.session import get_db
 from app.models.identity import User
 from app.models.account_token import AccountToken
+from app.models.session import UserSession
 from app.services.passwords import hash_password, verify_password
 from app.services.sessions import issue_session
 from app.services.account_mail import send_account_email
@@ -113,7 +114,7 @@ def verify_email(payload: TokenInput, db: Session = Depends(get_db)):
 @router.post("/login")
 def login(payload: LoginInput, request: Request, db: Session = Depends(get_db)):
     email = _email(payload.email)
-    user = db.scalar(select(User).where(User.email == email))
+    user = db.scalar(select(User).where(User.email == email).with_for_update())
     # Perform a dummy scrypt check for unknown users to reduce timing-based enumeration.
     if user is None or not user.password_hash:
         hash_password("dummy-password-never-used")
@@ -123,10 +124,12 @@ def login(payload: LoginInput, request: Request, db: Session = Depends(get_db)):
     if locked and (locked if locked.tzinfo else locked.replace(tzinfo=timezone.utc)) > now:
         raise HTTPException(status_code=429, detail="Too many attempts. Try again later.")
     if not verify_password(payload.password, user.password_hash):
-        user.failed_login_attempts = (user.failed_login_attempts or 0) + 1
-        if user.failed_login_attempts >= 8:
-            user.failed_login_attempts = 0
-            user.locked_until = now + timedelta(minutes=15)
+        # Atomic counter update prevents concurrent failed attempts from being lost.
+        next_attempt = User.failed_login_attempts + 1
+        db.execute(update(User).where(User.id == user.id).values(
+            failed_login_attempts=case((next_attempt >= 8, 0), else_=next_attempt),
+            locked_until=case((next_attempt >= 8, now + timedelta(minutes=15)), else_=User.locked_until),
+        ))
         db.commit()
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
     if user.email_verified_at is None:
@@ -170,5 +173,10 @@ def complete_password_reset(payload: ResetCompleteInput, db: Session = Depends(g
     user.password_hash = hash_password(payload.password)
     user.failed_login_attempts = 0
     user.locked_until = None
+    # A password reset invalidates every previously issued session.
+    db.execute(update(UserSession).where(
+        UserSession.user_id == user.id,
+        UserSession.revoked_at.is_(None),
+    ).values(revoked_at=now))
     db.commit()
     return {"message": "Password updated. Sign in with your new password."}
