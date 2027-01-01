@@ -129,10 +129,12 @@ def oidc_callback(code: str, state: str, request: Request, browser_binding: str 
             raise HTTPException(status_code=409, detail="Verified provider email is already linked to another RANI account")
         identity.email = email
         user.email = email
+        user.email_verified_at = datetime.now(timezone.utc)
     else:
         user = db.scalar(select(User).where(User.email == email))
         if user is None:
-            user = User(id=str(uuid4()), email=email, display_name=(claims.get("name") or "")[:160] or None)
+            user = User(id=str(uuid4()), email=email, display_name=(claims.get("name") or "")[:160] or None,
+                        email_verified_at=datetime.now(timezone.utc))
             db.add(user); db.flush()
         identity = OIDCIdentity(id=str(uuid4()), user_id=user.id, issuer=issuer, subject=subject, email=email)
         db.add(identity)
