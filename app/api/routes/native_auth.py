@@ -127,7 +127,7 @@ def verify_email(payload: TokenInput, db: Session = Depends(get_db)):
         AccountToken.id == row.id,
         AccountToken.consumed_at.is_(None),
         AccountToken.expires_at > now,
-    ).values(consumed_at=now))
+    ).values(consumed_at=now).execution_options(synchronize_session=False))
     if consumed.rowcount != 1:
         db.rollback()
         raise HTTPException(status_code=400, detail="Verification link is invalid, expired, or already used")
@@ -154,7 +154,7 @@ def login(payload: LoginInput, request: Request, db: Session = Depends(get_db)):
         db.execute(update(User).where(User.id == user.id).values(
             failed_login_attempts=case((next_attempt >= 8, 0), else_=next_attempt),
             locked_until=case((next_attempt >= 8, now + timedelta(minutes=15)), else_=User.locked_until),
-        ))
+        ).execution_options(synchronize_session=False))
         db.commit()
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
     if user.email_verified_at is None:
@@ -212,6 +212,6 @@ def complete_password_reset(payload: ResetCompleteInput, db: Session = Depends(g
     db.execute(update(UserSession).where(
         UserSession.user_id == user.id,
         UserSession.revoked_at.is_(None),
-    ).values(revoked_at=now))
+    ).values(revoked_at=now).execution_options(synchronize_session=False))
     db.commit()
     return {"message": "Password updated. Sign in with your new password."}
