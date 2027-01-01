@@ -53,3 +53,19 @@ def test_unsafe_production_configuration_is_rejected(override):
 def test_development_defaults_remain_usable():
     settings = Settings(environment="development")
     assert settings.allow_dev_actor_header is True
+
+
+def test_neon_generated_postgres_password_is_accepted():
+    values = valid_production_settings(
+        database_url="postgresql+psycopg://rani:A1b2C3d4E5f6G7h8@db/rani"
+    )
+    assert Settings(**values).environment == "production"
+
+
+def test_native_production_auth_does_not_require_google_oidc():
+    values = valid_production_settings(
+        oidc_issuer="",
+        oidc_client_id="",
+        oidc_client_secret="",
+    )
+    assert Settings(**values).environment == "production"
