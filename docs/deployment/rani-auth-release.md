@@ -94,7 +94,7 @@ Do not enable the Google button until these settings are live and tested.
 
 ## Login abuse protection
 
-The API uses database-backed, HMAC-keyed five-minute login buckets shared across replicas: 60 attempts per source IP and 10 attempts per email/source-IP pair. Failed attempts are throttled without permanently locking the account, preventing an attacker from trivially locking out a known email address. The API must receive the actual client IP from Railway's trusted proxy forwarding; verify this in staging before public release.
+The API uses database-backed, HMAC-keyed five-minute throttles shared across replicas: login allows 60 attempts per source IP and 10 per email/source-IP pair; registration allows 30 per IP and 5 per pair; password-reset requests allow 30 per IP and 3 per pair. Failed logins are throttled without permanently locking the account, reducing targeted account-denial risk. Only keyed hashes are stored, not raw email addresses or IPs. The API must receive the actual client IP from Railway's trusted proxy forwarding; verify this in staging before public release.
 
 ## Current external gates
 
