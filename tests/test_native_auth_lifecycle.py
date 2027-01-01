@@ -199,3 +199,35 @@ def test_eighth_failed_login_locks_account(db):
             db,
         )
     assert locked.value.status_code == 429
+
+
+def test_verification_resend_is_throttled_and_can_retry(db, monkeypatch):
+    issued = capture_tokens(monkeypatch)
+    user = User(
+        id="user-6",
+        email="resend@example.com",
+        password_hash=native_auth.hash_password("correct password long enough"),
+    )
+    db.add(user)
+    db.commit()
+    first = native_auth.request_verification(
+        native_auth.ResetRequestInput(email=user.email),
+        db,
+    )
+    assert "verification" in first["message"].lower()
+    assert len(issued) == 1
+
+    native_auth.request_verification(
+        native_auth.ResetRequestInput(email=user.email),
+        db,
+    )
+    assert len(issued) == 1
+
+    token_row = db.scalar(select(AccountToken).where(AccountToken.user_id == user.id))
+    token_row.created_at = datetime.now(timezone.utc) - timedelta(minutes=3)
+    db.commit()
+    native_auth.request_verification(
+        native_auth.ResetRequestInput(email=user.email),
+        db,
+    )
+    assert len(issued) == 2
