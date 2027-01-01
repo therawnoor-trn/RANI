@@ -13,6 +13,8 @@ def valid_production_settings(**overrides):
         "credential_encryption_key": Fernet.generate_key().decode(),
         "public_base_url": "https://api.example.com",
         "web_base_url": "https://app.example.com",
+        "smtp_host": "smtp.example.com",
+        "smtp_from": "accounts@example.com",
         "oidc_issuer": "https://identity.example.com",
         "oidc_client_id": "rani-production",
         "oidc_client_secret": "c" * 48,
@@ -41,6 +43,8 @@ def test_valid_production_configuration_is_accepted():
     {"oidc_client_id": ""},
     {"oidc_client_secret": ""},
     {"oidc_redirect_uri": "http://api.example.com/v1/auth/oidc/callback"},
+    {"smtp_host": ""},
+    {"smtp_from": ""},
 ])
 def test_unsafe_production_configuration_is_rejected(override):
     with pytest.raises(ValidationError, match="Unsafe production configuration"):
