@@ -17,6 +17,7 @@ from app.models.session import UserSession
 from app.services.passwords import hash_password, verify_password
 from app.services.sessions import issue_session
 from app.services.account_mail import send_account_email
+from app.services.onboarding import ensure_personal_workspace
 
 router = APIRouter(prefix="/v1/auth", tags=["native authentication"], dependencies=[Depends(require_api_key)])
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
@@ -80,6 +81,7 @@ def register(payload: RegisterInput, request: Request, db: Session = Depends(get
     db.add(user)
     try:
         db.flush()
+        ensure_personal_workspace(db, user)
         token = _new_token(db, user, "verify", timedelta(hours=24))
         db.commit()
     except Exception:
