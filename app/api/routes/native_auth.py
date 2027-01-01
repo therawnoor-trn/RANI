@@ -18,7 +18,7 @@ from app.services.passwords import hash_password, verify_password
 from app.services.sessions import issue_session
 from app.services.account_mail import send_account_email
 from app.services.onboarding import ensure_personal_workspace
-from app.services.login_rate_limit import check_login_rate_limit, clear_login_email_bucket
+from app.services.login_rate_limit import check_auth_rate_limit, check_login_rate_limit, clear_login_email_bucket
 
 router = APIRouter(prefix="/v1/auth", tags=["native authentication"], dependencies=[Depends(require_api_key)])
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
@@ -74,6 +74,9 @@ def _send_link(user: User, token: str, purpose: str) -> bool:
 @router.post("/register", status_code=201)
 def register(payload: RegisterInput, request: Request, db: Session = Depends(get_db)):
     email = _email(payload.email)
+    client_ip = request.client.host if request.client else "unknown"
+    if not check_auth_rate_limit(db, "register", email, client_ip, ip_limit=30, pair_limit=5):
+        raise HTTPException(status_code=429, detail="Too many account creation attempts. Try again later.")
     if db.scalar(select(User.id).where(User.email == email)):
         raise HTTPException(status_code=409, detail="Unable to create account with these details.")
     user = User(id=str(uuid4()), email=email, display_name=(payload.display_name or "").strip()[:160] or None,
@@ -144,8 +147,11 @@ def login(payload: LoginInput, request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/password-reset/request", status_code=202)
-def request_password_reset(payload: ResetRequestInput, db: Session = Depends(get_db)):
+def request_password_reset(payload: ResetRequestInput, request: Request, db: Session = Depends(get_db)):
     email = _email(payload.email)
+    client_ip = request.client.host if request.client else "unknown"
+    if not check_auth_rate_limit(db, "password-reset", email, client_ip, ip_limit=30, pair_limit=3):
+        return {"message": "If an eligible account exists, password reset instructions will be sent."}
     user = db.scalar(select(User).where(User.email == email).with_for_update())
     if user and user.password_hash:
         now = datetime.now(timezone.utc)
