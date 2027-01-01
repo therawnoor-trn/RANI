@@ -105,7 +105,7 @@ def test_password_reset_is_single_use_and_updates_password(db, monkeypatch):
     assert "updated" in result["message"].lower()
     assert native_auth.verify_password("new password long enough", user.password_hash)
     assert user.failed_login_attempts == 0
-    assert native_auth.resolve_session(db, session_token) is None
+    assert resolve_session(db, session_token) is None
     with pytest.raises(HTTPException) as replay:
         native_auth.complete_password_reset(
             native_auth.ResetCompleteInput(
