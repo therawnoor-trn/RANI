@@ -3,7 +3,7 @@ name: RANI CI
 on:
   push:
     branches: [main]
-    paths: ["app/**", "migrations/**", "tests/**", "web/**", "Dockerfile", "docker-compose.yml", "pyproject.toml", ".github/workflows/ci.yml"]
+    paths: ["app/**", "migrations/**", "tests/**", "web/**", "scripts/**", "Dockerfile", "docker-compose.yml", "pyproject.toml", ".github/workflows/ci.yml"]
   pull_request:
     paths: ["app/**", "migrations/**", "tests/**", "web/**", "Dockerfile", "docker-compose.yml", "pyproject.toml", ".github/workflows/ci.yml"]
   workflow_dispatch:
