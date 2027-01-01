@@ -34,14 +34,14 @@ def test_connection_api_never_renders_stored_credentials():
 
 
 def test_gmail_oauth_callback_returns_to_workspace_after_success():
-    api_source = (ROOT.parent / "api/app/api/routes/connections.py").read_text()
+    api_source = (ROOT.parent / "app/api/routes/connections.py").read_text()
     assert "RedirectResponse" in api_source
     assert "connected=gmail" in api_source
 
 
 def test_meta_graph_version_is_configurable_and_current_default_is_pinned():
-    config = (ROOT.parent / "api/app/core/config.py").read_text()
-    providers = (ROOT.parent / "api/app/connectors/providers.py").read_text()
+    config = (ROOT.parent / "app/core/config.py").read_text()
+    providers = (ROOT.parent / "app/connectors/providers.py").read_text()
     assert 'meta_graph_version: str = "v27.0"' in config
     assert 'GRAPH_API = f"https://graph.facebook.com/{settings.meta_graph_version}"' in providers
 
