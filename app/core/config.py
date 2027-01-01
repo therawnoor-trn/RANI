@@ -62,12 +62,12 @@ class Settings(BaseSettings):
                 problems.append("RANI_PUBLIC_BASE_URL must use HTTPS")
             if not self.web_base_url.startswith("https://"):
                 problems.append("RANI_WEB_BASE_URL must use HTTPS")
-            if not all((self.oidc_issuer, self.oidc_client_id, self.oidc_client_secret)):
-                problems.append("OIDC issuer, client ID, and client secret are required for production sign-in")
             if self.oidc_issuer and not self.oidc_issuer.startswith("https://"):
                 problems.append("RANI_OIDC_ISSUER must use HTTPS")
             if self.oidc_issuer and not self.oidc_redirect_uri.startswith("https://"):
                 problems.append("RANI_OIDC_REDIRECT_URI must use HTTPS")
+            if not all((self.smtp_host, self.smtp_from)):
+                problems.append("SMTP host and sender address are required for account verification and recovery")
             if not self.credential_encryption_key:
                 problems.append("RANI_CREDENTIAL_ENCRYPTION_KEY is required")
             else:
