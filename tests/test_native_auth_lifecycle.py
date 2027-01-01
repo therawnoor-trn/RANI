@@ -86,6 +86,8 @@ def test_password_reset_is_single_use_and_updates_password(db, monkeypatch):
     )
     db.add(user)
     db.commit()
+    session_token, _ = native_auth.issue_session(db, user.id)
+    assert native_auth.resolve_session(db, session_token) is not None
 
     native_auth.request_password_reset(
         native_auth.ResetRequestInput(email=user.email),
@@ -102,6 +104,7 @@ def test_password_reset_is_single_use_and_updates_password(db, monkeypatch):
     assert "updated" in result["message"].lower()
     assert native_auth.verify_password("new password long enough", user.password_hash)
     assert user.failed_login_attempts == 0
+    assert native_auth.resolve_session(db, session_token) is None
     with pytest.raises(HTTPException) as replay:
         native_auth.complete_password_reset(
             native_auth.ResetCompleteInput(
@@ -170,3 +173,28 @@ def test_duplicate_registration_does_not_disclose_existing_account(db, monkeypat
     )
     assert "if the address can be registered" in result["message"].lower()
     assert db.scalar(select(User.id).where(User.email == "existing@example.com")) == "user-4"
+
+
+def test_eighth_failed_login_locks_account(db):
+    user = User(
+        id="user-5",
+        email="locked@example.com",
+        password_hash=native_auth.hash_password("correct password long enough"),
+        email_verified_at=datetime.now(timezone.utc),
+        failed_login_attempts=0,
+    )
+    db.add(user)
+    db.commit()
+    wrong = native_auth.LoginInput(email=user.email, password="wrong password")
+    for _ in range(8):
+        with pytest.raises(HTTPException) as denied:
+            native_auth.login(wrong, request(), db)
+        assert denied.value.status_code == 401
+    assert user.locked_until is not None
+    with pytest.raises(HTTPException) as locked:
+        native_auth.login(
+            native_auth.LoginInput(email=user.email, password="correct password long enough"),
+            request(),
+            db,
+        )
+    assert locked.value.status_code == 429
