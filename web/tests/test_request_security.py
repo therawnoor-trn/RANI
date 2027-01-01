@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_same_origin_guard_requires_exact_origin_and_rejects_missing_origin():
     source = (ROOT / "lib/request-security.ts").read_text()
     assert 'request.headers.get("origin")' in source
-    assert 'origin === request.nextUrl.origin' in source
+    assert 'origin === new URL(request.url).origin' in source
     assert "Boolean(origin" in source
 
 
