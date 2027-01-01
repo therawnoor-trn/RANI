@@ -12,6 +12,7 @@ from app.db.base import Base
 from app.models.account_token import AccountToken
 from app.models.identity import User
 from app.api.routes import native_auth
+from app.services.sessions import resolve_session
 
 
 @pytest.fixture
@@ -87,7 +88,7 @@ def test_password_reset_is_single_use_and_updates_password(db, monkeypatch):
     db.add(user)
     db.commit()
     session_token, _ = native_auth.issue_session(db, user.id)
-    assert native_auth.resolve_session(db, session_token) is not None
+    assert resolve_session(db, session_token) is not None
 
     native_auth.request_password_reset(
         native_auth.ResetRequestInput(email=user.email),
