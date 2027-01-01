@@ -32,7 +32,7 @@ export async function DELETE(request: NextRequest) {
   if (!token) return NextResponse.json({ authenticated: false }, { status: 401 });
   try {
     const response = await fetch(`${cfg.root}/v1/auth/session`, {
-      method: "DELETE", headers: { "X-API-Key": cfg.apiKey, "X-RANI-Session": token }, cache: "no-store",
+      method: "DELETE", headers: { "X-API-Key": cfg.apiKey, "X-RANI-Session": token, Origin: request.headers.get("origin") ?? "" }, cache: "no-store",
     });
     if (!response.ok) return NextResponse.json(await response.json(), { status: response.status });
     const result = new NextResponse(null, { status: 204 });

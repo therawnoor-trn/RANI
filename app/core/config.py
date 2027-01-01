@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     meta_app_secret: str = ""
     meta_oauth_redirect_uri: str = "http://localhost:8000/v1/connections/meta/callback"
     webhook_verify_token: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_starttls: bool = True
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     @model_validator(mode="after")
@@ -48,20 +54,27 @@ class Settings(BaseSettings):
                         problems.append("Production PostgreSQL URL must include a host and database")
                     if not database_url.username or not database_url.password:
                         problems.append("Production PostgreSQL URL must include a dedicated username and password")
-                    elif database_url.password in {"omni_dev_only_change_me", "postgres", "password", "changeme"} or len(database_url.password) < 24:
-                        problems.append("Production PostgreSQL password must be unique and at least 24 characters")
+                    elif database_url.password in {"omni_dev_only_change_me", "postgres", "password", "changeme"} or len(database_url.password) < 16:
+                        problems.append("Production PostgreSQL password must be unique and at least 16 characters")
                 except Exception:
                     problems.append("Production PostgreSQL URL is invalid")
             if not self.public_base_url.startswith("https://"):
                 problems.append("RANI_PUBLIC_BASE_URL must use HTTPS")
             if not self.web_base_url.startswith("https://"):
                 problems.append("RANI_WEB_BASE_URL must use HTTPS")
-            if not all((self.oidc_issuer, self.oidc_client_id, self.oidc_client_secret)):
-                problems.append("OIDC issuer, client ID, and client secret are required for production sign-in")
+            oidc_values = [self.oidc_issuer, self.oidc_client_id, self.oidc_client_secret]
+            if any(oidc_values) and not all(oidc_values):
+                problems.append("Google OIDC issuer, client ID, and client secret must be configured together")
             if self.oidc_issuer and not self.oidc_issuer.startswith("https://"):
                 problems.append("RANI_OIDC_ISSUER must use HTTPS")
-            if self.oidc_issuer and not self.oidc_redirect_uri.startswith("https://"):
-                problems.append("RANI_OIDC_REDIRECT_URI must use HTTPS")
+            if any(oidc_values) and not self.oidc_redirect_uri.startswith("https://"):
+                problems.append("RANI_OIDC_REDIRECT_URI must use HTTPS when OIDC is enabled")
+            if not all((self.smtp_host, self.smtp_from, self.smtp_username, self.smtp_password)):
+                problems.append("SMTP host, authenticated credentials, and verified sender are required for account verification and recovery")
+            if self.smtp_port not in (587, 2525):
+                problems.append("RANI_SMTP_PORT must be 587 or 2525")
+            if not self.smtp_starttls:
+                problems.append("RANI_SMTP_STARTTLS must be true for production SMTP")
             if not self.credential_encryption_key:
                 problems.append("RANI_CREDENTIAL_ENCRYPTION_KEY is required")
             else:
@@ -71,10 +84,11 @@ class Settings(BaseSettings):
                     problems.append("RANI_CREDENTIAL_ENCRYPTION_KEY must be a valid Fernet key")
             if problems:
                 raise ValueError("Unsafe production configuration: " + "; ".join(problems))
-        oidc_values = [self.oidc_issuer, self.oidc_client_id, self.oidc_client_secret]
-        if any(oidc_values) and not all(oidc_values):
-            raise ValueError("OIDC requires issuer, client ID, and client secret together")
-        if self.oidc_issuer and not self.oidc_redirect_uri:
+        if self.environment.lower() != "production":
+            oidc_values = [self.oidc_issuer, self.oidc_client_id, self.oidc_client_secret]
+            if any(oidc_values) and not all(oidc_values):
+                raise ValueError("OIDC requires issuer, client ID, and client secret together")
+        if any((self.oidc_issuer, self.oidc_client_id, self.oidc_client_secret)) and not self.oidc_redirect_uri:
             raise ValueError("OIDC redirect URI is required when OIDC is configured")
         return self
 

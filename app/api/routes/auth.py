@@ -46,7 +46,11 @@ def session_info(authorization: str | None = Header(default=None),
     row = resolve_session(db, _token(authorization, session_header, cookie_token))
     if row is None:
         raise HTTPException(status_code=401, detail="Invalid or expired session")
+    user = db.get(User, row.user_id)
+    if user is None:
+        raise HTTPException(status_code=401, detail="RANI account no longer exists")
     return {"authenticated": True, "user_id": row.user_id,
+            "user": {"id": user.id, "email": user.email, "display_name": user.display_name},
             "expires_at": row.expires_at, "session_id": row.id}
 
 @router.delete("/session", status_code=204)
@@ -75,6 +79,7 @@ from app.models.identity import User
 from app.models.oidc import OIDCIdentity, OIDCLoginTransaction
 from app.services.oidc import authorization_url, discover, exchange_and_verify, random_token, state_digest
 from app.services.sessions import issue_session
+from app.services.onboarding import ensure_personal_workspace
 
 @router.get("/oidc/start")
 def oidc_start(db: Session = Depends(get_db)):
@@ -128,13 +133,18 @@ def oidc_callback(code: str, state: str, request: Request, browser_binding: str 
             raise HTTPException(status_code=409, detail="Verified provider email is already linked to another RANI account")
         identity.email = email
         user.email = email
+        user.email_verified_at = datetime.now(timezone.utc)
     else:
         user = db.scalar(select(User).where(User.email == email))
         if user is None:
-            user = User(id=str(uuid4()), email=email, display_name=(claims.get("name") or "")[:160] or None)
+            user = User(id=str(uuid4()), email=email, display_name=(claims.get("name") or "")[:160] or None,
+                        email_verified_at=datetime.now(timezone.utc))
             db.add(user); db.flush()
+        else:
+            user.email_verified_at = datetime.now(timezone.utc)
         identity = OIDCIdentity(id=str(uuid4()), user_id=user.id, issuer=issuer, subject=subject, email=email)
         db.add(identity)
+    ensure_personal_workspace(db, user)
     token, session = issue_session(db, user.id, user_agent=request.headers.get("user-agent"),
         ip_hint=request.client.host if request.client else None)
     db.commit()

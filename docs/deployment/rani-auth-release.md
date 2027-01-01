@@ -1,0 +1,100 @@
+# RANI authentication release runbook
+
+This release adds native email/password account authentication. Google OIDC is optional and remains disabled until RANI has a verified domain and a configured Google OAuth client.
+
+## Transactional email provider
+
+Recommended first provider: Brevo SMTP. Use these settings:
+
+- SMTP_HOST = smtp-relay.brevo.com
+- SMTP_PORT = 587
+- SMTP_STARTTLS = true
+- SMTP_USERNAME = Brevo SMTP login
+- SMTP_PASSWORD = Brevo SMTP key (not the API key)
+- SMTP_FROM = verified sender on an authenticated sending domain
+
+Authenticate a domain you own in Brevo and create a verified sender before enabling registration. Brevo's SMTP login and SMTP key are distinct from the API key. Keep all credentials in Railway's encrypted variables, never in Git or chat.
+
+If a custom sending domain is not available yet, a mailbox provider's authenticated SMTP can be considered for a low-volume private test only. Public account email should use an authenticated sending domain to meet mailbox-provider requirements and improve deliverability.
+
+## Current shared-domain hosting
+
+RANI is currently using shared hosting URLs, with no custom domain purchase:
+
+- Public Wix site: https://headless-tctzzhvmhsd-therawnoor-140a.wix-site-host.com/
+- Production web: https://rani-web-production.up.railway.app
+- Production API: https://rani-api-production.up.railway.app
+
+The production app and API URLs are HTTPS and can be used for private email/password testing. A custom domain is not required for this first private test release.
+
+For a later public launch, attach domains you own:
+- app.<your-domain> to the production web service.
+- api.<your-domain> to the production API service.
+- mail.<your-domain> as the authenticated Brevo sending domain.
+
+Google production OAuth branding requires a verified domain, public homepage, and privacy-policy links on a domain the app owner controls. Therefore Google sign-in stays off while RANI uses only shared hosting URLs.
+
+## Railway API variables
+
+Configure these on production rani-api:
+
+| Variable | Required value |
+| --- | --- |
+| ENVIRONMENT | production |
+| DATABASE_URL | Production Neon PostgreSQL URL using the psycopg driver |
+| API_KEY | Existing unique secret, at least 32 characters |
+| APP_SECRET | Existing unique secret, at least 32 characters |
+| CREDENTIAL_ENCRYPTION_KEY | Existing valid Fernet key |
+| ALLOW_DEV_ACTOR_HEADER | false |
+| PUBLIC_BASE_URL | https://rani-api-production.up.railway.app |
+| WEB_BASE_URL | https://rani-web-production.up.railway.app |
+| SMTP_HOST | smtp-relay.brevo.com |
+| SMTP_PORT | 587 |
+| SMTP_USERNAME | Brevo SMTP login |
+| SMTP_PASSWORD | Brevo SMTP key |
+| SMTP_FROM | Verified sender address |
+| SMTP_STARTTLS | true |
+| OIDC_ISSUER | Leave empty until Google sign-in is enabled |
+| OIDC_CLIENT_ID | Leave empty until Google sign-in is enabled |
+| OIDC_CLIENT_SECRET | Leave empty until Google sign-in is enabled |
+| OIDC_REDIRECT_URI | Leave empty until Google sign-in is enabled |
+
+Never commit these values to Git. Enter credentials in Railway's encrypted variable settings.
+
+## Production web variables
+
+For the Railway web service:
+- RANI_API_BASE_URL = https://rani-api-production.up.railway.app.
+- RANI_API_KEY = exactly the same secret as the API service's API_KEY; keep it server-side and never prefix it with NEXT_PUBLIC_.
+- NEXT_PUBLIC_RANI_OIDC_ENABLED = false until Google OIDC has been configured and verified.
+
+The web service root directory is web. The production container is built from web/Dockerfile.
+
+## Release sequence
+
+1. Verify API tests, PostgreSQL migration tests, web security/preflight tests, Next.js build and web Docker image build.
+2. Deploy the API and web services to the isolated Railway staging project.
+3. Configure a real SMTP sender on staging and verify actual inbox delivery for registration and password reset; verify token expiry and one-time use.
+4. Create a Neon production restore point before applying migrations.
+5. Configure production shared URLs, SMTP credentials and sender; verify production configuration before deployment.
+6. Merge the reviewed PR and deploy API, worker and web services.
+7. Verify migration head, service health, secure cookies, registration, email verification, login, password reset and session revocation.
+
+## Optional Google sign-in
+
+Google OIDC can be enabled later by creating a Google OAuth Web application client and configuring:
+- Authorized JavaScript origin: the final RANI app origin.
+- Authorized redirect URI: https://<final-api-host>/v1/auth/oidc/callback.
+- OIDC_ISSUER = https://accounts.google.com
+- OIDC_CLIENT_ID and OIDC_CLIENT_SECRET = values from Google Cloud.
+- OIDC_REDIRECT_URI = the exact authorized redirect URI.
+- NEXT_PUBLIC_RANI_OIDC_ENABLED = true only after the API credentials and domain verification are complete.
+
+Do not enable the Google button until these settings are live and tested.
+
+## Current external gates
+
+- Brevo SMTP key and verified sender are required for account verification and password recovery.
+- A domain you control is recommended and required for authenticated branded email and public Google OAuth branding.
+- Google sign-in is intentionally deferred; native email/password authentication is the first release.
+- The production database and services must remain unchanged until staging and provider gates pass.

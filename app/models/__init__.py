@@ -22,3 +22,5 @@ from app.models.notification import Notification, NotificationPreference
 __all__ += ["Notification", "NotificationPreference"]
 from app.models.worker_heartbeat import WorkerHeartbeat
 __all__ += ["WorkerHeartbeat"]
+from app.models.account_token import AccountToken
+__all__ += ["AccountToken"]

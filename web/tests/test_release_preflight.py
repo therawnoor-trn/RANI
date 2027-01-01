@@ -1,7 +1,7 @@
 import importlib.util
 from pathlib import Path
 
-MODULE_PATH = Path(__file__).resolve().parents[3] / "scripts" / "release_preflight.py"
+MODULE_PATH = Path(__file__).resolve().parents[2] / "scripts" / "release_preflight.py"
 spec = importlib.util.spec_from_file_location("release_preflight", MODULE_PATH)
 module = importlib.util.module_from_spec(spec)
 assert spec and spec.loader

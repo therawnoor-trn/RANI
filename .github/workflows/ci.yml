@@ -3,13 +3,13 @@ name: RANI CI
 on:
   push:
     branches: [main]
-    paths: ["app/**", "migrations/**", "tests/**", "web/**", "Dockerfile", "docker-compose.yml", "pyproject.toml", ".github/workflows/ci.yml"]
+    paths: ["app/**", "migrations/**", "tests/**", "web/**", "scripts/**", "Dockerfile", "docker-compose.yml", "pyproject.toml", ".github/workflows/ci.yml"]
   pull_request:
     paths: ["app/**", "migrations/**", "tests/**", "web/**", "Dockerfile", "docker-compose.yml", "pyproject.toml", ".github/workflows/ci.yml"]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: rani-ci-${{ github.ref }}
@@ -19,6 +19,20 @@ jobs:
   api:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: rani
+          POSTGRES_PASSWORD: rani_ci_password
+          POSTGRES_DB: rani
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rani -d rani"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -28,7 +42,16 @@ jobs:
           cache-dependency-path: pyproject.toml
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -e ".[dev,postgres]"
+      - name: Smoke-test Alembic migrations on PostgreSQL
+        env:
+          DATABASE_URL: postgresql+psycopg://rani:rani_ci_password@localhost:5432/rani
+          ENVIRONMENT: development
+        run: |
+          python -m alembic upgrade head
+          python -m alembic current
       - run: pytest -q
+      - name: Run web source and security preflight tests
+        run: pytest -q web/tests
 
   web:
     runs-on: ubuntu-latest
@@ -42,4 +65,49 @@ jobs:
         with:
           node-version: "22"
       - run: npm install --no-audit --no-fund
+      - name: Commit generated frontend lockfile when absent
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("fs");
+            const path = "web/package-lock.json";
+            const branch = context.payload.pull_request.head.ref;
+            try {
+              await github.rest.repos.getContent({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                path,
+                ref: branch,
+              });
+              core.info("Frontend lockfile already exists on the PR branch.");
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              const content = fs.readFileSync(path).toString("base64");
+              await github.rest.repos.createOrUpdateFileContents({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                path,
+                message: "Add generated frontend npm lockfile",
+                content,
+                branch,
+              });
+              core.info("Committed generated frontend lockfile.");
+              await github.rest.actions.createWorkflowDispatch({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                workflow_id: "ci.yml",
+                ref: branch,
+              });
+            }
+      - name: Verify frontend release preflight
+        run: python ../scripts/release_preflight.py
+      - name: Preserve generated npm lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-package-lock
+          path: web/package-lock.json
+          if-no-files-found: error
       - run: npm run build
+      - name: Build web production Docker image
+        run: docker build -t rani-web-ci .
