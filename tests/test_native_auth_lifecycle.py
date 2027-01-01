@@ -127,14 +127,14 @@ def test_expired_verification_token_is_rejected(db):
     db.add(AccountToken(
         id="token-2",
         user_id=user.id,
-        token_hash=__import__("hashlib").sha256(b"expired-token-value-long-enough").hexdigest(),
+        token_hash=__import__("hashlib").sha256(b"expired-token-value-long-enough-123").hexdigest(),
         purpose="verify",
         expires_at=datetime.now(timezone.utc) - timedelta(minutes=1),
     ))
     db.commit()
     with pytest.raises(HTTPException) as expired:
         native_auth.verify_email(
-            native_auth.TokenInput(token="expired-token-value-long-enough"),
+            native_auth.TokenInput(token="expired-token-value-long-enough-123"),
             db,
         )
     assert expired.value.status_code == 400
