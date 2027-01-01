@@ -136,6 +136,8 @@ def oidc_callback(code: str, state: str, request: Request, browser_binding: str 
             user = User(id=str(uuid4()), email=email, display_name=(claims.get("name") or "")[:160] or None,
                         email_verified_at=datetime.now(timezone.utc))
             db.add(user); db.flush()
+        else:
+            user.email_verified_at = datetime.now(timezone.utc)
         identity = OIDCIdentity(id=str(uuid4()), user_id=user.id, issuer=issuer, subject=subject, email=email)
         db.add(identity)
     ensure_personal_workspace(db, user)
