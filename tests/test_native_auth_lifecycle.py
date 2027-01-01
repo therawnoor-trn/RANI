@@ -152,6 +152,8 @@ def test_login_does_not_require_email_verification(db):
     result = native_auth.login(payload, request(), db)
     assert result["session_token"]
     assert result["user"]["email"] == user.email
+    from app.services.login_rate_limit import check_login_rate_limit
+    assert check_login_rate_limit(db, user.email, "127.0.0.1") is True
 
 
 def test_duplicate_registration_does_not_disclose_existing_account(db, monkeypatch):
