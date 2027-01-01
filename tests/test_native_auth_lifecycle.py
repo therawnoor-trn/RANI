@@ -167,6 +167,7 @@ def test_duplicate_registration_does_not_disclose_existing_account(db, monkeypat
             db,
         )
     assert duplicate.value.status_code == 409
+    assert "existing" not in duplicate.value.detail.lower()
     assert db.scalar(select(User.id).where(User.email == "existing@example.com")) == "user-4"
 
 
