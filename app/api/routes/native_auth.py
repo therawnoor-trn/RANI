@@ -212,6 +212,6 @@ def complete_password_reset(payload: ResetCompleteInput, db: Session = Depends(g
     db.execute(update(UserSession).where(
         UserSession.user_id == user.id,
         UserSession.revoked_at.is_(None),
-    ).values(revoked_at=now).execution_options(synchronize_session=False))
+    ).values(revoked_at=now))
     db.commit()
     return {"message": "Password updated. Sign in with your new password."}
