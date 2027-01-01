@@ -117,3 +117,17 @@ def test_integration_health_exposes_reconnect_paths_for_action_required_accounts
     assert 'void connectMeta(provider)' in source
     assert '>Reconnect<' in source
     assert 'item.status === "action_required"' in source
+
+
+def test_public_auth_proxies_forward_only_railway_edge_client_ip():
+    helper = (ROOT / "lib/request-security.ts").read_text()
+    assert 'request.headers.get("x-real-ip")' in helper
+    assert '"X-RANI-Client-IP": ip' in helper
+    routes = [
+        "app/api/rani/auth/login/route.ts",
+        "app/api/rani/auth/register/route.ts",
+        "app/api/rani/auth/password-reset/request/route.ts",
+    ]
+    for relative in routes:
+        source = (ROOT / relative).read_text()
+        assert "trustedClientIpHeader(request)" in source, relative
