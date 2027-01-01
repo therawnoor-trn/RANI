@@ -10,7 +10,7 @@ from sqlalchemy.pool import StaticPool
 import app.models  # register all ORM tables
 from app.db.base import Base
 from app.models.account_token import AccountToken
-from app.models.identity import User
+from app.models.identity import User, WorkspaceMember
 from app.api.routes import native_auth
 from app.services.sessions import resolve_session
 
@@ -65,6 +65,9 @@ def test_register_verify_and_replay_is_rejected(db, monkeypatch):
     user = db.scalar(select(User).where(User.email == "person@example.com"))
     assert user is not None
     assert user.email_verified_at is None
+    membership = db.scalar(select(WorkspaceMember).where(WorkspaceMember.user_id == user.id))
+    assert membership is not None
+    assert membership.role == "owner"
     assert issued[0][2] == "verify"
 
     token = issued[0][1]
