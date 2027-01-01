@@ -91,6 +91,7 @@ def test_password_reset_is_single_use_and_updates_password(db, monkeypatch):
 
     native_auth.request_password_reset(
         native_auth.ResetRequestInput(email=user.email),
+        request(),
         db,
     )
     reset_token = issued[-1][1]
