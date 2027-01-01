@@ -24,8 +24,6 @@ def check_frontend_lockfile() -> dict[str, Any]:
 
     if not manifest_path.is_file():
         return {"ok": False, "detail": "Frontend package.json is missing"}
-    if not lock_path.is_file():
-        return {"ok": False, "detail": "Frontend package-lock.json is missing"}
 
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -33,6 +31,8 @@ def check_frontend_lockfile() -> dict[str, Any]:
         return {"ok": False, "detail": "Frontend package.json is not valid JSON"}
     if not isinstance(manifest, dict):
         return {"ok": False, "detail": "Frontend package.json must be an object"}
+    if not lock_path.is_file():
+        return {"ok": False, "detail": "Frontend package-lock.json is missing"}
 
     try:
         lock = json.loads(lock_path.read_text(encoding="utf-8"))
