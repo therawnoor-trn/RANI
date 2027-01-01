@@ -1,5 +1,6 @@
 """Native email/password account lifecycle for RANI."""
 from datetime import datetime, timedelta, timezone
+from ipaddress import ip_address
 from uuid import uuid4
 from hashlib import sha256
 from secrets import token_urlsafe
@@ -43,6 +44,14 @@ class ResetCompleteInput(BaseModel):
     password: str = Field(min_length=12, max_length=1024)
 
 
+def _client_ip(request: Request) -> str:
+    candidate = request.headers.get("x-rani-client-ip") or request.headers.get("x-real-ip")
+    if candidate:
+        try:
+            return str(ip_address(candidate.strip()))
+        except ValueError:
+            pass
+    return request.client.host if request.client else "unknown"
 def _email(value: str) -> str:
     value = value.strip().lower()
     if not EMAIL_RE.fullmatch(value):
@@ -74,7 +83,7 @@ def _send_link(user: User, token: str, purpose: str) -> bool:
 @router.post("/register", status_code=201)
 def register(payload: RegisterInput, request: Request, db: Session = Depends(get_db)):
     email = _email(payload.email)
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = _client_ip(request)
     if not check_auth_rate_limit(db, "register", email, client_ip, ip_limit=30, pair_limit=5):
         raise HTTPException(status_code=429, detail="Too many account creation attempts. Try again later.")
     if db.scalar(select(User.id).where(User.email == email)):
