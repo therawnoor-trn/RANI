@@ -83,6 +83,10 @@ export default function Home() {
     let cancelled = false;
     fetch("/api/rani/auth/session", { cache: "no-store" })
       .then(async (response) => {
+        if (response.status === 401) {
+          window.location.replace("/login");
+          return null;
+        }
         if (!response.ok) throw new Error("RANI session unavailable");
         return response.json();
       })
@@ -112,13 +116,7 @@ export default function Home() {
   useEffect(() => {
     if (personalAgentReady && agentApiStatus !== "available") window.localStorage.setItem("rani.personal-agent.concept.v1", JSON.stringify({ ...personalAgent, enabled: false }));
   }, [personalAgent, personalAgentReady, agentApiStatus]);
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/rani/auth/session", { cache: "no-store" }).then((response) => {
-      if (!cancelled && response.status === 401) window.location.replace("/login");
-    }).catch(() => { /* API-unconfigured preview mode remains accessible for local UI development. */ });
-    return () => { cancelled = true; };
-  }, []);
+
   useEffect(() => {
     let cancelled = false;
     fetch("/api/rani/personal-agent/profiles", { cache: "no-store" })
