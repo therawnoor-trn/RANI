@@ -6,7 +6,7 @@ from secrets import token_urlsafe
 import re
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select, delete
+from sqlalchemy import select, delete, update
 from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.db.session import get_db
@@ -89,17 +89,23 @@ def register(payload: RegisterInput, request: Request, db: Session = Depends(get
 
 @router.post("/verify-email")
 def verify_email(payload: TokenInput, db: Session = Depends(get_db)):
+    now = datetime.now(timezone.utc)
     row = db.scalar(select(AccountToken).where(AccountToken.token_hash == sha256(payload.token.encode()).hexdigest(), AccountToken.purpose == "verify", AccountToken.consumed_at.is_(None)))
     if row is None:
         raise HTTPException(status_code=400, detail="Verification link is invalid or already used")
-    expiry = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=timezone.utc)
-    if expiry <= datetime.now(timezone.utc):
-        raise HTTPException(status_code=400, detail="Verification link has expired")
     user = db.get(User, row.user_id)
     if user is None:
         raise HTTPException(status_code=400, detail="Verification link is invalid")
-    row.consumed_at = datetime.now(timezone.utc)
-    user.email_verified_at = datetime.now(timezone.utc)
+    # Conditional update makes token consumption single-use even when requests race.
+    consumed = db.execute(update(AccountToken).where(
+        AccountToken.id == row.id,
+        AccountToken.consumed_at.is_(None),
+        AccountToken.expires_at > now,
+    ).values(consumed_at=now))
+    if consumed.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Verification link is invalid, expired, or already used")
+    user.email_verified_at = now
     db.commit()
     return {"message": "Email verified. You can now sign in."}
 
@@ -145,18 +151,24 @@ def request_password_reset(payload: ResetRequestInput, db: Session = Depends(get
 
 @router.post("/password-reset/complete")
 def complete_password_reset(payload: ResetCompleteInput, db: Session = Depends(get_db)):
+    now = datetime.now(timezone.utc)
     row = db.scalar(select(AccountToken).where(AccountToken.token_hash == sha256(payload.token.encode()).hexdigest(), AccountToken.purpose == "reset", AccountToken.consumed_at.is_(None)))
     if row is None:
         raise HTTPException(status_code=400, detail="Password reset link is invalid or already used")
-    expiry = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=timezone.utc)
-    if expiry <= datetime.now(timezone.utc):
-        raise HTTPException(status_code=400, detail="Password reset link has expired")
     user = db.get(User, row.user_id)
     if user is None:
         raise HTTPException(status_code=400, detail="Password reset link is invalid")
+    # Claim the token atomically before changing the password; concurrent replays lose.
+    consumed = db.execute(update(AccountToken).where(
+        AccountToken.id == row.id,
+        AccountToken.consumed_at.is_(None),
+        AccountToken.expires_at > now,
+    ).values(consumed_at=now))
+    if consumed.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Password reset link is invalid, expired, or already used")
     user.password_hash = hash_password(payload.password)
     user.failed_login_attempts = 0
     user.locked_until = None
-    row.consumed_at = datetime.now(timezone.utc)
     db.commit()
     return {"message": "Password updated. Sign in with your new password."}
