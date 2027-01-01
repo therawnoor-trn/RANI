@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { hasSameOrigin } from "@/lib/request-security";
+import { hasSameOrigin, trustedClientIpHeader } from "@/lib/request-security";
 export const dynamic = "force-dynamic";
 export async function POST(request: NextRequest) {
   if (!hasSameOrigin(request)) return NextResponse.json({ error: "Cross-origin request rejected" }, { status: 403 });
@@ -10,7 +10,7 @@ export async function POST(request: NextRequest) {
   try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid request" }, { status: 400 }); }
   try {
     const upstream = await fetch(`${root}/v1/auth/register`, {
-      method: "POST", headers: { "X-API-Key": apiKey, "Content-Type": "application/json" },
+      method: "POST", headers: { "X-API-Key": apiKey, "Content-Type": "application/json", ...trustedClientIpHeader(request) },
       body: JSON.stringify(body), cache: "no-store",
     });
     const data = await upstream.json();
