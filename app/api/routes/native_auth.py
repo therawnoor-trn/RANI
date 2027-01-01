@@ -168,9 +168,19 @@ def request_password_reset(payload: ResetRequestInput, db: Session = Depends(get
     email = _email(payload.email)
     user = db.scalar(select(User).where(User.email == email))
     if user and user.password_hash:
-        token = _new_token(db, user, "reset", timedelta(minutes=30))
-        db.commit()
-        _send_link(user, token, "reset")
+        now = datetime.now(timezone.utc)
+        latest = db.scalar(select(AccountToken).where(
+            AccountToken.user_id == user.id,
+            AccountToken.purpose == "reset",
+            AccountToken.consumed_at.is_(None),
+        ).order_by(AccountToken.created_at.desc()))
+        latest_created = latest.created_at if latest else None
+        if latest_created and latest_created.tzinfo is None:
+            latest_created = latest_created.replace(tzinfo=timezone.utc)
+        if latest_created is None or latest_created <= now - timedelta(minutes=2):
+            token = _new_token(db, user, "reset", timedelta(minutes=30))
+            db.commit()
+            _send_link(user, token, "reset")
     return {"message": "If an eligible account exists, password reset instructions will be sent."}
 
 
