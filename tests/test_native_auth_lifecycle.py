@@ -237,3 +237,17 @@ def test_existing_team_member_also_gets_one_personal_workspace(db):
     assert len(db.scalars(
         select(WorkspaceMember).where(WorkspaceMember.user_id == user.id)
     ).all()) == 2
+
+
+def test_auth_client_ip_uses_validated_railway_header():
+    from types import SimpleNamespace
+    from app.api.routes.native_auth import _client_ip
+    request = SimpleNamespace(headers={"x-rani-client-ip": "203.0.113.42"}, client=SimpleNamespace(host="100.64.0.1"))
+    assert _client_ip(request) == "203.0.113.42"
+
+
+def test_auth_client_ip_rejects_invalid_forwarded_value():
+    from types import SimpleNamespace
+    from app.api.routes.native_auth import _client_ip
+    request = SimpleNamespace(headers={"x-rani-client-ip": "not-an-ip", "x-real-ip": "2001:db8::7"}, client=SimpleNamespace(host="100.64.0.1"))
+    assert _client_ip(request) == "2001:db8::7"
