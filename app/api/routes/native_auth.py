@@ -18,6 +18,7 @@ from app.services.passwords import hash_password, verify_password
 from app.services.sessions import issue_session
 from app.services.account_mail import send_account_email
 from app.services.onboarding import ensure_personal_workspace
+from app.services.login_rate_limit import check_login_rate_limit, clear_login_email_bucket
 
 router = APIRouter(prefix="/v1/auth", tags=["native authentication"], dependencies=[Depends(require_api_key)])
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
@@ -122,26 +123,21 @@ def verify_email(payload: TokenInput, db: Session = Depends(get_db)):
 @router.post("/login")
 def login(payload: LoginInput, request: Request, db: Session = Depends(get_db)):
     email = _email(payload.email)
-    user = db.scalar(select(User).where(User.email == email).with_for_update())
+    client_ip = request.client.host if request.client else "unknown"
+    if not check_login_rate_limit(db, email, client_ip):
+        raise HTTPException(status_code=429, detail="Too many sign-in attempts. Wait a few minutes and try again.")
+    user = db.scalar(select(User).where(User.email == email))
     # Perform a dummy scrypt check for unknown users to reduce timing-based enumeration.
     if user is None or not user.password_hash:
         hash_password("dummy-password-never-used")
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
     now = datetime.now(timezone.utc)
-    locked = user.locked_until
-    if locked and (locked if locked.tzinfo else locked.replace(tzinfo=timezone.utc)) > now:
-        raise HTTPException(status_code=429, detail="Too many attempts. Try again later.")
     if not verify_password(payload.password, user.password_hash):
-        # Atomic counter update prevents concurrent failed attempts from being lost.
-        next_attempt = User.failed_login_attempts + 1
-        db.execute(update(User).where(User.id == user.id).values(
-            failed_login_attempts=case((next_attempt >= 8, 0), else_=next_attempt),
-            locked_until=case((next_attempt >= 8, now + timedelta(minutes=15)), else_=User.locked_until),
-        ).execution_options(synchronize_session=False))
         db.commit()
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
     user.failed_login_attempts = 0
     user.locked_until = None
+    clear_login_email_bucket(db, email, client_ip)
     token, session = issue_session(db, user.id, user_agent=request.headers.get("user-agent"), ip_hint=request.client.host if request.client else None)
     db.commit()
     return {"session_token": token, "expires_at": session.expires_at, "user": {"id": user.id, "email": user.email, "display_name": user.display_name}}

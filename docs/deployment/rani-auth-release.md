@@ -13,7 +13,7 @@ Recommended first provider: Brevo SMTP. Use these settings:
 - SMTP_PASSWORD = Brevo SMTP key (not the API key)
 - SMTP_FROM = verified sender on an authenticated sending domain
 
-Authenticate a domain you own in Brevo and create a verified sender before enabling registration. Brevo's SMTP login and SMTP key are distinct from the API key. Keep all credentials in Railway's encrypted variables, never in Git or chat.
+Authenticate a domain you own in Brevo and create a verified sender before enabling password-recovery email. Native account creation does not send verification email. Brevo's SMTP login and SMTP key are distinct from the API key. Keep all credentials in Railway's encrypted variables, never in Git or chat.
 
 If a custom sending domain is not available yet, a mailbox provider's authenticated SMTP can be considered for a low-volume private test only. Public account email should use an authenticated sending domain to meet mailbox-provider requirements and improve deliverability.
 
@@ -74,7 +74,7 @@ The web service root directory is web. The production container is built from we
 
 1. Verify API tests, PostgreSQL migration tests, web security/preflight tests, Next.js build and web Docker image build.
 2. Deploy the API and web services to the isolated Railway staging project.
-3. Configure a real SMTP sender on staging and verify actual inbox delivery for registration and password reset; verify token expiry and one-time use.
+3. Configure a real SMTP sender on staging and verify actual inbox delivery for password reset; verify token expiry and one-time use. Registration intentionally sends no email and directs the user to sign in.
 4. Create a Neon production restore point before applying migrations.
 5. Configure production shared URLs, SMTP credentials and sender; verify production configuration before deployment.
 6. Merge the reviewed PR and deploy API, worker and web services.
@@ -92,9 +92,13 @@ Google OIDC can be enabled later by creating a Google OAuth Web application clie
 
 Do not enable the Google button until these settings are live and tested.
 
+## Login abuse protection
+
+The API uses database-backed, HMAC-keyed five-minute login buckets shared across replicas: 60 attempts per source IP and 10 attempts per email/source-IP pair. Failed attempts are throttled without permanently locking the account, preventing an attacker from trivially locking out a known email address. The API must receive the actual client IP from Railway's trusted proxy forwarding; verify this in staging before public release.
+
 ## Current external gates
 
-- Brevo SMTP key and verified sender are required for account verification and password recovery.
+- Brevo SMTP key and verified sender are required for password recovery only. Account creation does not require email verification.
 - A domain you control is recommended and required for authenticated branded email and public Google OAuth branding.
 - Google sign-in is intentionally deferred; native email/password authentication is the first release.
 - The production database and services must remain unchanged until staging and provider gates pass.

@@ -70,7 +70,7 @@ class Settings(BaseSettings):
             if any(oidc_values) and not self.oidc_redirect_uri.startswith("https://"):
                 problems.append("RANI_OIDC_REDIRECT_URI must use HTTPS when OIDC is enabled")
             if not all((self.smtp_host, self.smtp_from, self.smtp_username, self.smtp_password)):
-                problems.append("SMTP host, authenticated credentials, and verified sender are required for account verification and recovery")
+                problems.append("SMTP host, authenticated credentials, and verified sender are required for password recovery")
             if self.smtp_port not in (587, 2525):
                 problems.append("RANI_SMTP_PORT must be 587 or 2525")
             if not self.smtp_starttls:

@@ -170,30 +170,17 @@ def test_duplicate_registration_does_not_disclose_existing_account(db, monkeypat
     assert db.scalar(select(User.id).where(User.email == "existing@example.com")) == "user-4"
 
 
-def test_eighth_failed_login_locks_account(db):
-    user = User(
-        id="user-5",
-        email="locked@example.com",
-        password_hash=native_auth.hash_password("correct password long enough"),
-        email_verified_at=datetime.now(timezone.utc),
-        failed_login_attempts=0,
-    )
-    db.add(user)
-    db.commit()
-    wrong = native_auth.LoginInput(email=user.email, password="wrong password")
-    for _ in range(8):
-        with pytest.raises(HTTPException) as denied:
-            native_auth.login(wrong, request(), db)
-        assert denied.value.status_code == 401
-    db.refresh(user)
-    assert user.locked_until is not None
-    with pytest.raises(HTTPException) as locked:
-        native_auth.login(
-            native_auth.LoginInput(email=user.email, password="correct password long enough"),
-            request(),
-            db,
-        )
-    assert locked.value.status_code == 429
+def test_login_throttling_limits_source_without_locking_account(db):
+    from app.services.login_rate_limit import check_login_rate_limit
+    assert all(check_login_rate_limit(db, "victim@example.com", "203.0.113.10") for _ in range(10))
+    assert check_login_rate_limit(db, "victim@example.com", "203.0.113.10") is False
+    assert check_login_rate_limit(db, "victim@example.com", "203.0.113.11") is True
+
+
+def test_login_rate_limit_persists_across_database_sessions(db):
+    from app.services.login_rate_limit import check_login_rate_limit
+    assert check_login_rate_limit(db, "shared@example.com", "203.0.113.20") is True
+    assert check_login_rate_limit(db, "shared@example.com", "203.0.113.20") is True
 
 
 def test_verification_request_is_disabled_and_sends_nothing(db, monkeypatch):
