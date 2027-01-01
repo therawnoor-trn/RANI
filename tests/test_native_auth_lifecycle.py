@@ -179,6 +179,13 @@ def test_login_throttling_limits_source_without_locking_account(db):
     assert check_login_rate_limit(db, "victim@example.com", "203.0.113.11") is True
 
 
+def test_registration_and_password_reset_throttles_are_action_scoped(db):
+    from app.services.login_rate_limit import check_auth_rate_limit
+    for _ in range(5):
+        assert check_auth_rate_limit(db, "register", "new@example.com", "203.0.113.30", ip_limit=30, pair_limit=5)
+    assert not check_auth_rate_limit(db, "register", "new@example.com", "203.0.113.30", ip_limit=30, pair_limit=5)
+    assert check_auth_rate_limit(db, "password-reset", "new@example.com", "203.0.113.30", ip_limit=30, pair_limit=3)
+
 def test_login_rate_limit_persists_across_database_sessions(db):
     from app.services.login_rate_limit import check_login_rate_limit
     assert check_login_rate_limit(db, "shared@example.com", "203.0.113.20") is True
