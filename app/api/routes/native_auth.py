@@ -81,12 +81,11 @@ def register(payload: RegisterInput, request: Request, db: Session = Depends(get
     try:
         db.flush()
         ensure_personal_workspace(db, user)
-        session_token, session = issue_session(db, user.id, user_agent=request.headers.get("user-agent"), ip_hint=request.client.host if request.client else None)
         db.commit()
     except Exception:
         db.rollback()
         raise HTTPException(status_code=409, detail="Account could not be created. Please try again.")
-    return {"message": "Account created. You are signed in.", "session_token": session_token, "expires_at": session.expires_at,
+    return {"message": "Account created successfully. Sign in to continue.",
         "user": {"id": user.id, "email": user.email, "display_name": user.display_name}}
 
 
