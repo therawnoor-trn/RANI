@@ -20,3 +20,10 @@ export function hasSameOrigin(request: Request): boolean {
     return false;
   }
 }
+
+
+/** Forward Railway's edge-sanitized client IP to the API over the authenticated server-to-server request. */
+export function trustedClientIpHeader(request: Request): Record<string, string> {
+  const ip = request.headers.get("x-real-ip")?.trim();
+  return ip ? { "X-RANI-Client-IP": ip } : {};
+}
