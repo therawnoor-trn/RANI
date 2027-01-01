@@ -41,7 +41,7 @@ Configure these on production rani-api:
 | Variable | Required value |
 | --- | --- |
 | ENVIRONMENT | production |
-| DATABASE_URL | Production Neon PostgreSQL URL using the psycopg driver |
+| DATABASE_URL | Runtime Neon PostgreSQL URL using the restricted application role and psycopg driver |\n| MIGRATION_DATABASE_URL | Neon PostgreSQL URL using the database owner role; used only for Alembic migrations and unset before the API process starts |
 | API_KEY | Existing unique secret, at least 32 characters |
 | APP_SECRET | Existing unique secret, at least 32 characters |
 | CREDENTIAL_ENCRYPTION_KEY | Existing valid Fernet key |
@@ -59,7 +59,7 @@ Configure these on production rani-api:
 | OIDC_CLIENT_SECRET | Leave empty until Google sign-in is enabled |
 | OIDC_REDIRECT_URI | Leave empty until Google sign-in is enabled |
 
-Never commit these values to Git. Enter credentials in Railway's encrypted variable settings.
+Keep DATABASE_URL on the restricted application role. MIGRATION_DATABASE_URL is a separate owner-level credential used only during startup migrations; the container unsets it before launching the API process. Never commit either value to Git. Enter credentials in Railway's encrypted variable settings.
 
 ## Production web variables
 
@@ -94,7 +94,7 @@ Do not enable the Google button until these settings are live and tested.
 
 ## Login abuse protection
 
-The API uses database-backed, HMAC-keyed five-minute throttles shared across replicas: login allows 60 attempts per source IP and 10 per email/source-IP pair; registration allows 30 per IP and 5 per pair; password-reset requests allow 30 per IP and 3 per pair. Failed logins are throttled without permanently locking the account, reducing targeted account-denial risk. Only keyed hashes are stored, not raw email addresses or IPs. The API must receive the actual client IP from Railway's trusted proxy forwarding; verify this in staging before public release.
+The API uses database-backed, HMAC-keyed five-minute throttles shared across replicas: login allows 60 attempts per source IP and 10 per email/source-IP pair; registration allows 30 per IP and 5 per pair; password-reset requests allow 30 per IP and 3 per pair. Failed logins are throttled without permanently locking the account, reducing targeted account-denial risk. Only keyed hashes are stored, not raw email addresses or IPs. The API must receive the actual client IP from Railway's trusted proxy forwarding; verify this in staging before public release. Database migrations run with a separate owner-role URL; the API runtime keeps its restricted database role.
 
 ## Current external gates
 
