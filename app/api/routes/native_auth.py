@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, delete, update, case
 from sqlalchemy.orm import Session
 from app.core.config import settings
+from app.core.security import require_api_key
 from app.db.session import get_db
 from app.models.identity import User
 from app.models.account_token import AccountToken
@@ -17,7 +18,7 @@ from app.services.passwords import hash_password, verify_password
 from app.services.sessions import issue_session
 from app.services.account_mail import send_account_email
 
-router = APIRouter(prefix="/v1/auth", tags=["native authentication"])
+router = APIRouter(prefix="/v1/auth", tags=["native authentication"], dependencies=[Depends(require_api_key)])
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
 class RegisterInput(BaseModel):
