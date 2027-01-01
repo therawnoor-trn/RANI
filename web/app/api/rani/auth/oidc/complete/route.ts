@@ -1,13 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
-import { hasSameOrigin } from "@/lib/request-security";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
-  if (!hasSameOrigin(request)) return NextResponse.json({ error: "Cross-origin sign-in handoff rejected" }, { status: 403 });
   const root = process.env.RANI_API_BASE_URL?.replace(/\/$/, "");
   const apiKey = process.env.RANI_API_KEY;
   if (!root || !apiKey) return NextResponse.json({ error: "RANI API is not configured" }, { status: 503 });
+  let trustedApiOrigin: string;
+  try { trustedApiOrigin = new URL(root).origin; } catch { return NextResponse.json({ error: "RANI API URL is invalid" }, { status: 503 }); }
+  // The OIDC callback page is served by the API and POSTs a one-time token
+  // back to this web route. Its Origin is therefore the API origin, not this
+  // route's own web origin. Trust only the configured API origin here.
+  if (request.headers.get("origin") !== trustedApiOrigin) {
+    return NextResponse.json({ error: "Untrusted sign-in handoff origin" }, { status: 403 });
+  }
   const contentType = request.headers.get("content-type")?.split(";", 1)[0].trim().toLowerCase();
   if (contentType !== "application/x-www-form-urlencoded") {
     return NextResponse.json({ error: "Invalid sign-in handoff format" }, { status: 415 });
