@@ -63,12 +63,12 @@ class Settings(BaseSettings):
             if not self.web_base_url.startswith("https://"):
                 problems.append("RANI_WEB_BASE_URL must use HTTPS")
             oidc_values = [self.oidc_issuer, self.oidc_client_id, self.oidc_client_secret]
-            if not all(oidc_values):
-                problems.append("Google OIDC issuer, client ID, and client secret are required for production sign-in")
+            if any(oidc_values) and not all(oidc_values):
+                problems.append("Google OIDC issuer, client ID, and client secret must be configured together")
             if self.oidc_issuer and not self.oidc_issuer.startswith("https://"):
                 problems.append("RANI_OIDC_ISSUER must use HTTPS")
-            if not self.oidc_redirect_uri.startswith("https://"):
-                problems.append("RANI_OIDC_REDIRECT_URI must use HTTPS")
+            if any(oidc_values) and not self.oidc_redirect_uri.startswith("https://"):
+                problems.append("RANI_OIDC_REDIRECT_URI must use HTTPS when OIDC is enabled")
             if not all((self.smtp_host, self.smtp_from, self.smtp_username, self.smtp_password)):
                 problems.append("SMTP host, authenticated credentials, and verified sender are required for account verification and recovery")
             if self.smtp_port not in (587, 2525):
@@ -88,7 +88,7 @@ class Settings(BaseSettings):
             oidc_values = [self.oidc_issuer, self.oidc_client_id, self.oidc_client_secret]
             if any(oidc_values) and not all(oidc_values):
                 raise ValueError("OIDC requires issuer, client ID, and client secret together")
-        if self.oidc_issuer and not self.oidc_redirect_uri:
+        if any((self.oidc_issuer, self.oidc_client_id, self.oidc_client_secret)) and not self.oidc_redirect_uri:
             raise ValueError("OIDC redirect URI is required when OIDC is configured")
         return self
 
