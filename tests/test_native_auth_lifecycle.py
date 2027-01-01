@@ -156,15 +156,16 @@ def test_duplicate_registration_does_not_disclose_existing_account(db, monkeypat
     capture_tokens(monkeypatch)
     db.add(User(id="user-4", email="existing@example.com"))
     db.commit()
-    result = native_auth.register(
-        native_auth.RegisterInput(
-            email="EXISTING@example.com",
-            password="correct horse battery staple",
-        ),
-        request(),
-        db,
-    )
-    assert result["message"] == "An account with this email already exists. Sign in instead."
+    with pytest.raises(HTTPException) as duplicate:
+        native_auth.register(
+            native_auth.RegisterInput(
+                email="EXISTING@example.com",
+                password="correct horse battery staple",
+            ),
+            request(),
+            db,
+        )
+    assert duplicate.value.status_code == 409
     assert db.scalar(select(User.id).where(User.email == "existing@example.com")) == "user-4"
 
 
