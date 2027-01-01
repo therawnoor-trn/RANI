@@ -150,7 +150,7 @@ def login(payload: LoginInput, request: Request, db: Session = Depends(get_db)):
     user.failed_login_attempts = 0
     user.locked_until = None
     clear_login_email_bucket(db, email, client_ip)
-    token, session = issue_session(db, user.id, user_agent=request.headers.get("user-agent"), ip_hint=request.client.host if request.client else None)
+    token, session = issue_session(db, user.id, user_agent=request.headers.get("user-agent"), ip_hint=client_ip)
     db.commit()
     return {"session_token": token, "expires_at": session.expires_at, "user": {"id": user.id, "email": user.email, "display_name": user.display_name}}
 
