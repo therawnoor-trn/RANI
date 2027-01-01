@@ -77,8 +77,8 @@ The web service root directory is web. The production container is built from we
 3. Configure a real SMTP sender on staging and verify actual inbox delivery for password reset; verify token expiry and one-time use. Registration intentionally sends no email and directs the user to sign in.
 4. Create a Neon production restore point before applying migrations.
 5. Configure production shared URLs, SMTP credentials and sender; verify production configuration before deployment.
-6. Merge the reviewed PR and deploy API, worker and web services.
-7. Verify migration head, service health, secure cookies, registration, email verification, login, password reset and session revocation.
+6. Merge the reviewed PR and deploy the API and web services. There is no separately deployed worker service in the current Railway topology.
+7. Verify migration head, service health, secure cookies, registration (without verification email), login, password reset and session revocation.
 
 ## Optional Google sign-in
 
