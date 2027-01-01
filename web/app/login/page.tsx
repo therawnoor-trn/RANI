@@ -24,7 +24,13 @@ export default function LoginPage() {
       const payload = mode === "register" ? { email, password, display_name: name } : mode === "login" ? { email, password } : { email };
       const response = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }); const data = await response.json();
       if (!response.ok) throw new Error(data.error || data.detail || "Request failed");
-      if (mode === "login" || mode === "register") { window.location.assign("/"); return; }
+      if (mode === "login") { window.location.assign("/"); return; }
+      if (mode === "register") {
+        setMode("login");
+        setPassword("");
+        setMessage(data.message || "Account created successfully. Sign in to continue.");
+        return;
+      }
       setMessage(data.message || "Request received.");
     } catch (err) { setError(err instanceof Error ? err.message : "Something went wrong"); } finally { setBusy(false); }
   }
