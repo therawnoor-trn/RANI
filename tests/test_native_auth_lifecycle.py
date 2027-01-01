@@ -10,7 +10,8 @@ from sqlalchemy.pool import StaticPool
 import app.models  # register all ORM tables
 from app.db.base import Base
 from app.models.account_token import AccountToken
-from app.models.identity import User, WorkspaceMember
+from app.models.identity import User, Workspace, WorkspaceMember
+from app.services.onboarding import ensure_personal_workspace
 from app.api.routes import native_auth
 from app.services.sessions import resolve_session
 
@@ -235,3 +236,32 @@ def test_verification_resend_is_throttled_and_can_retry(db, monkeypatch):
         db,
     )
     assert len(issued) == 2
+
+
+def test_existing_team_member_also_gets_one_personal_workspace(db):
+    user = User(id="user-7", email="team@example.com", display_name="Team User")
+    team = Workspace(id="team-1", name="Company", kind="business")
+    db.add_all([user, team])
+    db.flush()
+    db.add(WorkspaceMember(
+        id="member-team-1",
+        workspace_id=team.id,
+        user_id=user.id,
+        role="member",
+    ))
+    db.commit()
+
+    personal = ensure_personal_workspace(db, user)
+    db.commit()
+    assert personal.kind == "personal"
+    memberships = db.scalars(
+        select(WorkspaceMember).where(WorkspaceMember.user_id == user.id)
+    ).all()
+    assert len(memberships) == 2
+    assert any(m.role == "owner" and m.workspace_id == personal.id for m in memberships)
+
+    same_personal = ensure_personal_workspace(db, user)
+    assert same_personal.id == personal.id
+    assert len(db.scalars(
+        select(WorkspaceMember).where(WorkspaceMember.user_id == user.id)
+    ).all()) == 2
