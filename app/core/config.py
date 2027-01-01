@@ -62,6 +62,9 @@ class Settings(BaseSettings):
                 problems.append("RANI_PUBLIC_BASE_URL must use HTTPS")
             if not self.web_base_url.startswith("https://"):
                 problems.append("RANI_WEB_BASE_URL must use HTTPS")
+            oidc_values = [self.oidc_issuer, self.oidc_client_id, self.oidc_client_secret]
+            if any(oidc_values) and not all(oidc_values):
+                problems.append("OIDC issuer, client ID, and client secret must be configured together")
             if self.oidc_issuer and not self.oidc_issuer.startswith("https://"):
                 problems.append("RANI_OIDC_ISSUER must use HTTPS")
             if self.oidc_issuer and not self.oidc_redirect_uri.startswith("https://"):
@@ -77,9 +80,10 @@ class Settings(BaseSettings):
                     problems.append("RANI_CREDENTIAL_ENCRYPTION_KEY must be a valid Fernet key")
             if problems:
                 raise ValueError("Unsafe production configuration: " + "; ".join(problems))
-        oidc_values = [self.oidc_issuer, self.oidc_client_id, self.oidc_client_secret]
-        if any(oidc_values) and not all(oidc_values):
-            raise ValueError("OIDC requires issuer, client ID, and client secret together")
+        if self.environment.lower() != "production":
+            oidc_values = [self.oidc_issuer, self.oidc_client_id, self.oidc_client_secret]
+            if any(oidc_values) and not all(oidc_values):
+                raise ValueError("OIDC requires issuer, client ID, and client secret together")
         if self.oidc_issuer and not self.oidc_redirect_uri:
             raise ValueError("OIDC redirect URI is required when OIDC is configured")
         return self
