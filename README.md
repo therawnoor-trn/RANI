@@ -22,10 +22,10 @@ API health: `/health`. Web health: `/api/health`.
 
 ## Deployment
 - API + webhook worker: Railway, using the repository-root `Dockerfile`.
-- Web: Vercel, project root directory `web`.
+- Web: Railway (selected production path), service root directory `web`; Vercel is optional.
 - Database: Neon PostgreSQL.
 
-Production requires unique API/app secrets, a valid Fernet credential-encryption key, PostgreSQL credentials, HTTPS public URLs, and a configured OIDC identity provider. Never commit `.env` or provider credentials.
+Production requires unique API/app secrets, a valid Fernet credential-encryption key, PostgreSQL credentials, HTTPS URLs on a domain the owner controls, authenticated SMTP with a verified sender, and complete Google OIDC credentials. Keep all provider credentials in Railway's encrypted variables; never commit `.env` or secrets.
 
 ## Tests
 `pytest` runs the API suite. The real two-worker PostgreSQL concurrency test is opt-in and requires a dedicated disposable database through `RANI_TEST_POSTGRES_URL`; never point it at production.
