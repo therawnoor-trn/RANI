@@ -46,6 +46,6 @@ def check_login_rate_limit(db: Session, email: str, ip: str) -> bool:
     return check_auth_rate_limit(db, "login", email, ip, ip_limit=60, pair_limit=10)
 
 def clear_login_email_bucket(db: Session, email: str, ip: str) -> None:
-    key = _bucket_hash("email-ip", email, ip)
+    key = _bucket_hash("login-email-ip", email, ip)
     db.execute(delete(AuthLoginAttempt).where(AuthLoginAttempt.bucket_hash == key))
     db.commit()
