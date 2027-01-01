@@ -23,6 +23,8 @@ const nav: Section[] = ["Overview", "Inbox", "Connections", "Approvals", "Activi
 
 export default function Home() {
   const [section, setSection] = useState<Section>("Inbox");
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [selected, setSelected] = useState("c1");
   const [query, setQuery] = useState("");
   const [showAll, setShowAll] = useState(false);
@@ -445,6 +447,22 @@ export default function Home() {
     finally { setAgentSaving(false); }
   }
 
+  async function signOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      const response = await fetch("/api/rani/auth/session", { method: "DELETE", cache: "no-store" });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || data.detail || "Could not sign out");
+      }
+      window.location.assign("/login");
+    } catch (error) {
+      setSigningOut(false);
+      window.alert(error instanceof Error ? error.message : "Could not sign out");
+    }
+  }
+
   async function markNotificationRead(id: string) {
     try {
       const response = await fetch(`/api/rani/notifications/${encodeURIComponent(id)}/read`, { method: "POST" });
@@ -482,7 +500,7 @@ export default function Home() {
       </aside>
 
       <section className="main-area">
-        <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <b>{section}</b></div><div className="top-actions"><span className="preview-pill"><i/> {workspaceLoading ? "CHECKING API" : workspace.mode === "live" ? "LIVE API DATA" : workspace.mode === "unavailable" ? "API UNAVAILABLE" : "PREVIEW MODE"}</span><button className="icon-button" aria-label="Notifications" onClick={() => setSection("Notifications")}>♧{notificationUnread > 0 && <i className="nav-count">{notificationUnread}</i>}</button><div className="top-avatar">TN</div></div></header>
+        <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <b>{section}</b></div><div className="top-actions"><span className="preview-pill"><i/> {workspaceLoading ? "CHECKING API" : workspace.mode === "live" ? "LIVE API DATA" : workspace.mode === "unavailable" ? "API UNAVAILABLE" : "PREVIEW MODE"}</span><button className="icon-button" aria-label="Notifications" onClick={() => setSection("Notifications")}>♧{notificationUnread > 0 && <i className="nav-count">{notificationUnread}</i>}</button><div className="account-menu-wrap"><button type="button" className="top-avatar" aria-label="Open account menu" aria-expanded={accountMenuOpen} onClick={() => setAccountMenuOpen((open) => !open)}>TN</button>{accountMenuOpen && <div className="account-menu" role="menu"><div className="account-menu-heading"><b>Workspace owner</b><small>RANI account</small></div><button type="button" role="menuitem" onClick={() => { setAccountMenuOpen(false); setSection("Overview"); }}>Workspace</button><button type="button" role="menuitem" disabled={signingOut} onClick={() => void signOut()}>{signingOut ? "Signing out…" : "Sign out"}</button></div>}</div></div></header>
         <div className="page-content">
           {section === "Overview" && <>
             <div className="page-heading"><div><div className="kicker">YOUR QUEEN IS HERE</div><h1>Welcome to your kingdom.</h1><p>Here’s what’s happening across your workspace.</p></div><button className="primary-button" onClick={() => setSection("Connections")}>＋ Connect an app</button></div>
