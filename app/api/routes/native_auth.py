@@ -135,7 +135,7 @@ def verify_email(payload: TokenInput, db: Session = Depends(get_db)):
 @router.post("/login")
 def login(payload: LoginInput, request: Request, db: Session = Depends(get_db)):
     email = _email(payload.email)
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = _client_ip(request)
     if not check_login_rate_limit(db, email, client_ip):
         raise HTTPException(status_code=429, detail="Too many sign-in attempts. Wait a few minutes and try again.")
     user = db.scalar(select(User).where(User.email == email))
@@ -158,7 +158,7 @@ def login(payload: LoginInput, request: Request, db: Session = Depends(get_db)):
 @router.post("/password-reset/request", status_code=202)
 def request_password_reset(payload: ResetRequestInput, request: Request, db: Session = Depends(get_db)):
     email = _email(payload.email)
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = _client_ip(request)
     if not check_auth_rate_limit(db, "password-reset", email, client_ip, ip_limit=30, pair_limit=3):
         return {"message": "If an eligible account exists, password reset instructions will be sent."}
     user = db.scalar(select(User).where(User.email == email).with_for_update())
