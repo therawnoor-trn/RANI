@@ -11,4 +11,4 @@ RUN pip install --no-cache-dir '.[postgres]' \
     && chown -R rani:rani /app
 USER rani
 EXPOSE 8000
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"]
+CMD ["sh", "-c", "alembic upgrade head && unset MIGRATION_DATABASE_URL && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'"]
