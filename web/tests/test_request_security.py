@@ -9,7 +9,7 @@ def test_same_origin_guard_requires_exact_origin_and_rejects_missing_origin():
     assert 'request.headers.get("x-forwarded-host")' in source
     assert 'request.headers.get("x-forwarded-proto")' in source
     assert 'new URL(origin).origin === expectedOrigin' in source
-    assert "Boolean(origin" in source
+    assert 'if (!origin || origin === "null") return false;' in source
 
 
 def test_all_cookie_authenticated_mutations_have_origin_guard():
