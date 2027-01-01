@@ -75,6 +75,7 @@ from app.models.identity import User
 from app.models.oidc import OIDCIdentity, OIDCLoginTransaction
 from app.services.oidc import authorization_url, discover, exchange_and_verify, random_token, state_digest
 from app.services.sessions import issue_session
+from app.services.onboarding import ensure_personal_workspace
 
 @router.get("/oidc/start")
 def oidc_start(db: Session = Depends(get_db)):
@@ -135,6 +136,7 @@ def oidc_callback(code: str, state: str, request: Request, browser_binding: str 
             db.add(user); db.flush()
         identity = OIDCIdentity(id=str(uuid4()), user_id=user.id, issuer=issuer, subject=subject, email=email)
         db.add(identity)
+    ensure_personal_workspace(db, user)
     token, session = issue_session(db, user.id, user_agent=request.headers.get("user-agent"),
         ip_hint=request.client.host if request.client else None)
     db.commit()
