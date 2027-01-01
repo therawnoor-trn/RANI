@@ -96,6 +96,13 @@ def oidc_start(db: Session = Depends(get_db)):
         samesite="lax", path="/v1/auth/oidc", max_age=600)
     return response
 
+def _find_oidc_email_account(db: Session, email: str):
+    """Avoid silently linking a verified provider identity to an unverified password account."""
+    user = db.scalar(select(User).where(User.email == email))
+    if user is not None and user.password_hash and user.email_verified_at is None:
+        raise HTTPException(status_code=409, detail="A password account already uses this email. Sign in with that account; Google sign-in cannot be linked automatically.")
+    return user
+
 @router.get("/oidc/callback")
 def oidc_callback(code: str, state: str, request: Request, browser_binding: str | None = CookieParam(default=None, alias="rani_oidc_binding"), db: Session = Depends(get_db)):
     if not code or not state or len(state) > 512:
@@ -135,7 +142,7 @@ def oidc_callback(code: str, state: str, request: Request, browser_binding: str 
         user.email = email
         user.email_verified_at = datetime.now(timezone.utc)
     else:
-        user = db.scalar(select(User).where(User.email == email))
+        user = _find_oidc_email_account(db, email)
         if user is None:
             user = User(id=str(uuid4()), email=email, display_name=(claims.get("name") or "")[:160] or None,
                         email_verified_at=datetime.now(timezone.utc))
