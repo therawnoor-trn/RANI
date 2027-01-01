@@ -88,6 +88,28 @@ def register(payload: RegisterInput, request: Request, db: Session = Depends(get
     return {"message": "Account created. Check your email for verification." if delivered else "Account created, but email delivery is not configured. Contact the RANI administrator to enable verification email delivery."}
 
 
+@router.post("/verification/request", status_code=202)
+def request_verification(payload: ResetRequestInput, db: Session = Depends(get_db)):
+    email = _email(payload.email)
+    user = db.scalar(select(User).where(User.email == email))
+    if user and user.password_hash and user.email_verified_at is None:
+        now = datetime.now(timezone.utc)
+        latest = db.scalar(select(AccountToken).where(
+            AccountToken.user_id == user.id,
+            AccountToken.purpose == "verify",
+            AccountToken.consumed_at.is_(None),
+        ).order_by(AccountToken.created_at.desc()))
+        latest_created = latest.created_at if latest else None
+        if latest_created and latest_created.tzinfo is None:
+            latest_created = latest_created.replace(tzinfo=timezone.utc)
+        if latest_created is None or latest_created <= now - timedelta(minutes=2):
+            token = _new_token(db, user, "verify", timedelta(hours=24))
+            db.commit()
+            _send_link(user, token, "verify")
+    # Same response for unknown, verified, and pending accounts.
+    return {"message": "If an eligible account needs verification, a new email will be sent."}
+
+
 @router.post("/verify-email")
 def verify_email(payload: TokenInput, db: Session = Depends(get_db)):
     now = datetime.now(timezone.utc)
