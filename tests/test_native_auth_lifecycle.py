@@ -67,7 +67,7 @@ def test_register_creates_workspace_without_signing_user_in_or_sending_email(db,
     assert "session_token" not in result
     user = db.scalar(select(User).where(User.email == "person@example.com"))
     assert user is not None
-    assert user.email_verified_at is not None
+    assert user.email_verified_at is None
     membership = db.scalar(select(WorkspaceMember).where(WorkspaceMember.user_id == user.id))
     assert membership is not None
     assert membership.role == "owner"
