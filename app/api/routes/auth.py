@@ -46,7 +46,11 @@ def session_info(authorization: str | None = Header(default=None),
     row = resolve_session(db, _token(authorization, session_header, cookie_token))
     if row is None:
         raise HTTPException(status_code=401, detail="Invalid or expired session")
+    user = db.get(User, row.user_id)
+    if user is None:
+        raise HTTPException(status_code=401, detail="RANI account no longer exists")
     return {"authenticated": True, "user_id": row.user_id,
+            "user": {"id": user.id, "email": user.email, "display_name": user.display_name},
             "expires_at": row.expires_at, "session_id": row.id}
 
 @router.delete("/session", status_code=204)
