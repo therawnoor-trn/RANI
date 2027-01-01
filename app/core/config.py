@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     app_name: str = "RANI API"
     environment: str = "development"
     database_url: str = "sqlite:///./omni_dev.db"
+    migration_database_url: str = ""
     api_key: str = "dev-only-change-me"
     allow_dev_actor_header: bool = True
     app_secret: str = "dev-only-change-this-secret"
