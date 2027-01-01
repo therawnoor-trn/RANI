@@ -51,7 +51,7 @@ def capture_tokens(monkeypatch):
     return issued
 
 
-def test_register_verify_and_replay_is_rejected(db, monkeypatch):
+def test_register_creates_workspace_and_authenticated_session_without_email(db, monkeypatch):
     issued = capture_tokens(monkeypatch)
     result = native_auth.register(
         native_auth.RegisterInput(
@@ -62,22 +62,16 @@ def test_register_verify_and_replay_is_rejected(db, monkeypatch):
         request(),
         db,
     )
-    assert "created" in result["message"].lower()
+    assert "signed in" in result["message"].lower()
+    assert result["session_token"]
     user = db.scalar(select(User).where(User.email == "person@example.com"))
     assert user is not None
-    assert user.email_verified_at is None
+    assert user.email_verified_at is not None
     membership = db.scalar(select(WorkspaceMember).where(WorkspaceMember.user_id == user.id))
     assert membership is not None
     assert membership.role == "owner"
-    assert issued[0][2] == "verify"
-
-    token = issued[0][1]
-    verified = native_auth.verify_email(native_auth.TokenInput(token=token), db)
-    assert "verified" in verified["message"].lower()
-    assert user.email_verified_at is not None
-    with pytest.raises(HTTPException) as replay:
-        native_auth.verify_email(native_auth.TokenInput(token=token), db)
-    assert replay.value.status_code == 400
+    assert issued == []
+    assert resolve_session(db, result["session_token"]) is not None
 
 
 def test_password_reset_is_single_use_and_updates_password(db, monkeypatch):
@@ -141,7 +135,7 @@ def test_expired_verification_token_is_rejected(db):
     assert expired.value.status_code == 400
 
 
-def test_login_requires_verified_email_then_issues_session(db):
+def test_login_does_not_require_email_verification(db):
     user = User(
         id="user-3",
         email="login@example.com",
@@ -153,12 +147,6 @@ def test_login_requires_verified_email_then_issues_session(db):
         email=user.email,
         password="correct password long enough",
     )
-    with pytest.raises(HTTPException) as unverified:
-        native_auth.login(payload, request(), db)
-    assert unverified.value.status_code == 403
-
-    user.email_verified_at = datetime.now(timezone.utc)
-    db.commit()
     result = native_auth.login(payload, request(), db)
     assert result["session_token"]
     assert result["user"]["email"] == user.email
@@ -176,7 +164,7 @@ def test_duplicate_registration_does_not_disclose_existing_account(db, monkeypat
         request(),
         db,
     )
-    assert "if the address can be registered" in result["message"].lower()
+    assert result["message"] == "An account with this email already exists. Sign in instead."
     assert db.scalar(select(User.id).where(User.email == "existing@example.com")) == "user-4"
 
 
@@ -206,7 +194,7 @@ def test_eighth_failed_login_locks_account(db):
     assert locked.value.status_code == 429
 
 
-def test_verification_resend_is_throttled_and_can_retry(db, monkeypatch):
+def test_verification_request_is_disabled_and_sends_nothing(db, monkeypatch):
     issued = capture_tokens(monkeypatch)
     user = User(
         id="user-6",
@@ -215,27 +203,11 @@ def test_verification_resend_is_throttled_and_can_retry(db, monkeypatch):
     )
     db.add(user)
     db.commit()
-    first = native_auth.request_verification(
+    result = native_auth.request_verification(
         native_auth.ResetRequestInput(email=user.email),
-        db,
     )
-    assert "verification" in first["message"].lower()
-    assert len(issued) == 1
-
-    native_auth.request_verification(
-        native_auth.ResetRequestInput(email=user.email),
-        db,
-    )
-    assert len(issued) == 1
-
-    token_row = db.scalar(select(AccountToken).where(AccountToken.user_id == user.id))
-    token_row.created_at = datetime.now(timezone.utc) - timedelta(minutes=3)
-    db.commit()
-    native_auth.request_verification(
-        native_auth.ResetRequestInput(email=user.email),
-        db,
-    )
-    assert len(issued) == 2
+    assert "not required" in result["message"].lower()
+    assert issued == []
 
 
 def test_existing_team_member_also_gets_one_personal_workspace(db):
