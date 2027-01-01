@@ -95,7 +95,7 @@ Do not enable the Google button until these settings are live and tested.
 
 ## Login abuse protection
 
-The API uses database-backed, HMAC-keyed five-minute throttles shared across replicas: login allows 60 attempts per source IP and 10 per email/source-IP pair; registration allows 30 per IP and 5 per pair; password-reset requests allow 30 per IP and 3 per pair. Failed logins are throttled without permanently locking the account, reducing targeted account-denial risk. Only keyed hashes are stored, not raw email addresses or IPs. The API must receive the actual client IP from Railway's trusted proxy forwarding; verify this in staging before public release. Database migrations run with a separate owner-role URL; the API runtime keeps its restricted database role.
+The API uses database-backed, HMAC-keyed five-minute throttles shared across replicas: login allows 60 attempts per source IP and 10 per email/source-IP pair; registration allows 30 per IP and 5 per pair; password-reset requests allow 30 per IP and 3 per pair. Failed logins are throttled without permanently locking the account, reducing targeted account-denial risk. Only keyed hashes are stored, not raw email addresses or IPs. On public Railway ingress, the edge overwrites X-Real-IP with the visitor IP. The web auth proxy forwards that value as X-RANI-Client-IP over its API-key-authenticated server-to-server call; the API validates the address and never trusts arbitrary X-Forwarded-For values. Private-network callers must be treated as trusted services within the same Railway environment. Database migrations run with a separate owner-role URL; the API runtime keeps its restricted database role.
 
 ## Current external gates
 
