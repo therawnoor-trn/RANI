@@ -153,7 +153,7 @@ def oidc_callback(code: str, state: str, request: Request, browser_binding: str 
         db.add(identity)
     ensure_personal_workspace(db, user)
     token, session = issue_session(db, user.id, user_agent=request.headers.get("user-agent"),
-        ip_hint=request.client.host if request.client else None)
+        ip_hint=request.headers.get("x-real-ip") or (request.client.host if request.client else None))
     db.commit()
     # Deliver the one-time session token to the configured web origin in a POST body,
     # never in a URL/query string. The web tier verifies it and sets the HttpOnly cookie.
