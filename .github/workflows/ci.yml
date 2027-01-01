@@ -65,6 +65,14 @@ jobs:
         with:
           node-version: "22"
       - run: npm install --no-audit --no-fund
+      - name: Verify frontend release preflight
+        run: python ../scripts/release_preflight.py
+      - name: Preserve generated npm lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-package-lock
+          path: web/package-lock.json
+          if-no-files-found: error
       - run: npm run build
       - name: Build web production Docker image
         run: docker build -t rani-web-ci .
