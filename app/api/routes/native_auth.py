@@ -94,7 +94,7 @@ def register(payload: RegisterInput, request: Request, db: Session = Depends(get
 @router.post("/verification/request", status_code=202)
 def request_verification(payload: ResetRequestInput, db: Session = Depends(get_db)):
     email = _email(payload.email)
-    user = db.scalar(select(User).where(User.email == email))
+    user = db.scalar(select(User).where(User.email == email).with_for_update())
     if user and user.password_hash and user.email_verified_at is None:
         now = datetime.now(timezone.utc)
         latest = db.scalar(select(AccountToken).where(
@@ -169,7 +169,7 @@ def login(payload: LoginInput, request: Request, db: Session = Depends(get_db)):
 @router.post("/password-reset/request", status_code=202)
 def request_password_reset(payload: ResetRequestInput, db: Session = Depends(get_db)):
     email = _email(payload.email)
-    user = db.scalar(select(User).where(User.email == email))
+    user = db.scalar(select(User).where(User.email == email).with_for_update())
     if user and user.password_hash:
         now = datetime.now(timezone.utc)
         latest = db.scalar(select(AccountToken).where(
