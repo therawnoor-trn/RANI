@@ -54,8 +54,8 @@ class Settings(BaseSettings):
                         problems.append("Production PostgreSQL URL must include a host and database")
                     if not database_url.username or not database_url.password:
                         problems.append("Production PostgreSQL URL must include a dedicated username and password")
-                    elif database_url.password in {"omni_dev_only_change_me", "postgres", "password", "changeme"} or len(database_url.password) < 24:
-                        problems.append("Production PostgreSQL password must be unique and at least 24 characters")
+                    elif database_url.password in {"omni_dev_only_change_me", "postgres", "password", "changeme"} or len(database_url.password) < 16:
+                        problems.append("Production PostgreSQL password must be unique and at least 16 characters")
                 except Exception:
                     problems.append("Production PostgreSQL URL is invalid")
             if not self.public_base_url.startswith("https://"):
