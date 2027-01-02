@@ -1128,3 +1128,104 @@ def test_unified_message_search_rejects_invalid_provider_and_date_range(client):
 def test_unified_message_search_enforces_workspace_membership(client):
     response = client.get("/v1/messages/search?workspace_id=w2", headers=HEADERS)
     assert response.status_code == 404
+
+
+
+def test_webhook_processing_failure_schedules_bounded_retry(client, monkeypatch):
+    from datetime import datetime, timezone, timedelta
+    from app.models.audit import InboundEvent
+    from app.services import conversation_ingest
+
+    db = app.state.test_session_factory()
+    db.add(ConnectedAccount(id="tg-retry", workspace_id="w1", provider="telegram",
+        provider_account_id="retry-bot", status="connected"))
+    db.flush()
+    db.add(InboundEvent(id="evt-retry", workspace_id="w1", connected_account_id="tg-retry",
+        provider="telegram", provider_event_id="retry-event", payload={},
+        processing_status="pending", attempt_count=0, available_at=datetime.now(timezone.utc)))
+    db.commit()
+
+    def fail_normalization(_db, _event):
+        raise RuntimeError("private provider detail")
+
+    monkeypatch.setattr(conversation_ingest, "normalize_event", fail_normalization)
+    assert conversation_ingest.process_pending_events(db, "w1") == 0
+    db.close()
+
+    check = app.state.test_session_factory()
+    event = check.get(InboundEvent, "evt-retry")
+    now = datetime.now(timezone.utc)
+    assert event.processing_status == "pending"
+    assert event.attempt_count == 1
+    assert event.locked_at is None and event.lease_token is None
+    assert event.last_error == "RuntimeError"
+    assert now + timedelta(seconds=10) <= event.available_at <= now + timedelta(seconds=20)
+    check.close()
+
+
+def test_webhook_processing_moves_eighth_failure_to_dead_letter(client, monkeypatch):
+    from datetime import datetime, timezone
+    from app.models.audit import InboundEvent
+    from app.services import conversation_ingest
+
+    db = app.state.test_session_factory()
+    db.add(ConnectedAccount(id="tg-retry-limit", workspace_id="w1", provider="telegram",
+        provider_account_id="retry-limit-bot", status="connected"))
+    db.flush()
+    db.add(InboundEvent(id="evt-retry-limit", workspace_id="w1", connected_account_id="tg-retry-limit",
+        provider="telegram", provider_event_id="retry-limit-event", payload={},
+        processing_status="pending", attempt_count=7, available_at=datetime.now(timezone.utc)))
+    db.commit()
+
+    monkeypatch.setattr(conversation_ingest, "normalize_event",
+        lambda _db, _event: (_ for _ in ()).throw(RuntimeError("private provider detail")))
+    assert conversation_ingest.process_pending_events(db, "w1") == 0
+    db.close()
+
+    check = app.state.test_session_factory()
+    event = check.get(InboundEvent, "evt-retry-limit")
+    assert event.processing_status == "dead"
+    assert event.attempt_count == 8
+    assert event.locked_at is None and event.lease_token is None
+    assert event.last_error == "RuntimeError"
+    check.close()
+
+
+def test_expired_webhook_lease_reclaim_fences_out_previous_worker(client):
+    from datetime import datetime, timezone, timedelta
+    from sqlalchemy import update
+    from app.models.audit import InboundEvent
+    from app.services.conversation_ingest import claim_pending_events
+
+    db = app.state.test_session_factory()
+    db.add(ConnectedAccount(id="tg-fenced", workspace_id="w1", provider="telegram",
+        provider_account_id="fenced-bot", status="connected"))
+    db.flush()
+    db.add(InboundEvent(id="evt-fenced", workspace_id="w1", connected_account_id="tg-fenced",
+        provider="telegram", provider_event_id="fenced-event", payload={},
+        processing_status="pending", available_at=datetime.now(timezone.utc)))
+    db.commit()
+
+    first = claim_pending_events(db, "w1", limit=1)
+    assert len(first) == 1
+    old_token = first[0][1]
+    event = db.get(InboundEvent, "evt-fenced")
+    event.locked_at = datetime.now(timezone.utc) - timedelta(minutes=10)
+    db.commit()
+
+    second = claim_pending_events(db, "w1", limit=1)
+    assert len(second) == 1
+    new_token = second[0][1]
+    assert new_token != old_token
+
+    stale_finalize = db.execute(update(InboundEvent).where(
+        InboundEvent.id == "evt-fenced",
+        InboundEvent.processing_status == "processing",
+        InboundEvent.lease_token == old_token,
+    ).values(processing_status="processed"))
+    db.commit()
+    assert stale_finalize.rowcount == 0
+    current = db.get(InboundEvent, "evt-fenced")
+    assert current.processing_status == "processing"
+    assert current.lease_token == new_token
+    db.close()
