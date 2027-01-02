@@ -1230,3 +1230,18 @@ def test_expired_webhook_lease_reclaim_fences_out_previous_worker(client):
     assert current.processing_status == "processing"
     assert current.lease_token == new_token
     db.close()
+
+
+def test_whatsapp_webhook_verification_returns_plain_text_challenge(client, monkeypatch):
+    monkeypatch.setattr(settings, "webhook_verify_token", "verify-secret")
+    response = client.get(
+        "/v1/connections/webhooks/whatsapp",
+        params={
+            "hub.mode": "subscribe",
+            "hub.verify_token": "verify-secret",
+            "hub.challenge": "challenge-value-123",
+        },
+    )
+    assert response.status_code == 200
+    assert response.text == "challenge-value-123"
+    assert response.headers["content-type"].startswith("text/plain")
