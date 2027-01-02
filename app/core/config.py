@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     meta_app_secret: str = ""
     meta_oauth_redirect_uri: str = "http://localhost:8000/v1/connections/meta/callback"
     webhook_verify_token: str = ""
+    brevo_api_key: str = ""
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_username: str = ""
@@ -70,12 +71,12 @@ class Settings(BaseSettings):
                 problems.append("RANI_OIDC_ISSUER must use HTTPS")
             if any(oidc_values) and not self.oidc_redirect_uri.startswith("https://"):
                 problems.append("RANI_OIDC_REDIRECT_URI must use HTTPS when OIDC is enabled")
-            if not all((self.smtp_host, self.smtp_from, self.smtp_username, self.smtp_password)):
-                problems.append("SMTP host, authenticated credentials, and verified sender are required for password recovery")
-            if self.smtp_port not in (587, 2525):
-                problems.append("RANI_SMTP_PORT must be 587 or 2525")
-            if not self.smtp_starttls:
-                problems.append("RANI_SMTP_STARTTLS must be true for production SMTP")
+            if not self.brevo_api_key and not all((self.smtp_host, self.smtp_from, self.smtp_username, self.smtp_password)):
+                problems.append("A Brevo API key or authenticated SMTP credentials and verified sender are required for password recovery")
+            if not self.brevo_api_key and self.smtp_port not in (587, 2525):
+                problems.append("RANI_SMTP_PORT must be 587 or 2525 when SMTP is used")
+            if not self.brevo_api_key and not self.smtp_starttls:
+                problems.append("RANI_SMTP_STARTTLS must be true when SMTP is used")
             if not self.credential_encryption_key:
                 problems.append("RANI_CREDENTIAL_ENCRYPTION_KEY is required")
             else:

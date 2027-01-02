@@ -1,6 +1,14 @@
 "use client";
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 export default function LoginPage() {
+  useEffect(() => {
+    let cancelled = false;
+    // Wake a scale-to-zero database while the person is reading the sign-in form.
+    fetch("/api/rani/auth/session", { cache: "no-store" })
+      .then((response) => { if (!cancelled && response.ok) window.location.replace("/"); })
+      .catch(() => { /* Sign-in remains available if the warm-up request fails. */ });
+    return () => { cancelled = true; };
+  }, []);
   const [mode, setMode] = useState<"login" | "register" | "reset">("login");
   const [email, setEmail] = useState(""); const [password, setPassword] = useState(""); const [name, setName] = useState("");
   const [busy, setBusy] = useState(false); const [message, setMessage] = useState(""); const [error, setError] = useState("");

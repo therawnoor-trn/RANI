@@ -44,6 +44,7 @@ export default function Home() {
   const [workspaceLoading, setWorkspaceLoading] = useState(true);
   const [workspaceChoices, setWorkspaceChoices] = useState<WorkspaceChoice[]>([]);
   const [selectedWorkspace, setSelectedWorkspace] = useState("");
+  const [workspaceSelectionReady, setWorkspaceSelectionReady] = useState(false);
   const [workspaceSwitching, setWorkspaceSwitching] = useState(false);
   const [liveMessages, setLiveMessages] = useState<LiveMessage[]>([]);
   const [messagesLoading, setMessagesLoading] = useState(false);
@@ -83,6 +84,10 @@ export default function Home() {
     let cancelled = false;
     fetch("/api/rani/auth/session", { cache: "no-store" })
       .then(async (response) => {
+        if (response.status === 401) {
+          window.location.replace("/login");
+          return null;
+        }
         if (!response.ok) throw new Error("RANI session unavailable");
         return response.json();
       })
@@ -112,14 +117,9 @@ export default function Home() {
   useEffect(() => {
     if (personalAgentReady && agentApiStatus !== "available") window.localStorage.setItem("rani.personal-agent.concept.v1", JSON.stringify({ ...personalAgent, enabled: false }));
   }, [personalAgent, personalAgentReady, agentApiStatus]);
+
   useEffect(() => {
-    let cancelled = false;
-    fetch("/api/rani/auth/session", { cache: "no-store" }).then((response) => {
-      if (!cancelled && response.status === 401) window.location.replace("/login");
-    }).catch(() => { /* API-unconfigured preview mode remains accessible for local UI development. */ });
-    return () => { cancelled = true; };
-  }, []);
-  useEffect(() => {
+    if (section !== "Personal Agent") return;
     let cancelled = false;
     fetch("/api/rani/personal-agent/profiles", { cache: "no-store" })
       .then(async (response) => {
@@ -137,7 +137,7 @@ export default function Home() {
       })
       .catch(() => { if (!cancelled) setAgentApiStatus("unavailable"); });
     return () => { cancelled = true; };
-  }, []);
+  }, [section]);
   useEffect(() => {
     let cancelled = false;
     fetch("/api/rani/workspaces", { cache: "no-store" }).then(async (res) => {
@@ -154,7 +154,8 @@ export default function Home() {
           if (response.ok && !cancelled) setSelectedWorkspace(items[0].id);
         }
       }
-    }).catch(() => { if (!cancelled) setWorkspaceChoices([]); });
+      if (!cancelled) setWorkspaceSelectionReady(true);
+    }).catch(() => { if (!cancelled) { setWorkspaceChoices([]); setWorkspaceSelectionReady(true); } });
     return () => { cancelled = true; };
   }, []);
   async function switchWorkspace(id: string) {
@@ -169,6 +170,7 @@ export default function Home() {
     finally { setWorkspaceSwitching(false); }
   }
   useEffect(() => {
+    if (!workspaceSelectionReady) return;
     let activeRequest = true;
     fetch("/api/rani/summary", { cache: "no-store" })
       .then(async (response) => {
@@ -179,8 +181,9 @@ export default function Home() {
       .catch(() => { if (activeRequest) setWorkspace({ mode: "unavailable", reason: "The RANI API could not be reached." }); })
       .finally(() => { if (activeRequest) setWorkspaceLoading(false); });
     return () => { activeRequest = false; };
-  }, [selectedWorkspace]);
+  }, [selectedWorkspace, workspaceSelectionReady]);
   useEffect(() => {
+    if (section !== "Activity") return;
     let cancelled = false;
     fetch("/api/rani/activity", { cache: "no-store" }).then(async (response) => {
       const data = await response.json();
@@ -191,8 +194,9 @@ export default function Home() {
       }
     }).catch(() => { if (!cancelled) setActivityMode("unavailable"); });
     return () => { cancelled = true; };
-  }, [selectedWorkspace]);
+  }, [section, selectedWorkspace]);
   useEffect(() => {
+    if (section !== "Notifications") return;
     let cancelled = false;
     fetch("/api/rani/notifications", { cache: "no-store" }).then(async (response) => {
       const data = await response.json();
@@ -205,7 +209,7 @@ export default function Home() {
       if (!cancelled) setNotificationPrefs({ enabled: prefs.enabled !== false, categories: { approvals: prefs.categories?.approvals !== false, delivery: prefs.categories?.delivery !== false, webhooks: prefs.categories?.webhooks !== false, connections: prefs.categories?.connections !== false } });
     }).catch(() => { /* Preferences remain at safe defaults when unavailable. */ });
     return () => { cancelled = true; };
-  }, [selectedWorkspace]);
+  }, [section, selectedWorkspace]);
 
   const liveConversations = workspace.mode === "live" ? (workspace.conversations ?? []).map((item) => ({
     id: item.id, accountId: item.account_id, participantId: item.participant_id, gmailSubject: item.gmail_subject, gmailReplyReady: item.gmail_reply_ready, channel: item.provider, initials: (item.participant_name || item.participant_id || "?").slice(0, 2).toUpperCase(),
