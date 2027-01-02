@@ -118,6 +118,7 @@ export default function Home() {
   }, [personalAgent, personalAgentReady, agentApiStatus]);
 
   useEffect(() => {
+    if (section !== "Personal Agent") return;
     let cancelled = false;
     fetch("/api/rani/personal-agent/profiles", { cache: "no-store" })
       .then(async (response) => {
@@ -135,7 +136,7 @@ export default function Home() {
       })
       .catch(() => { if (!cancelled) setAgentApiStatus("unavailable"); });
     return () => { cancelled = true; };
-  }, []);
+  }, [section]);
   useEffect(() => {
     let cancelled = false;
     fetch("/api/rani/workspaces", { cache: "no-store" }).then(async (res) => {
