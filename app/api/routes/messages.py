@@ -22,6 +22,7 @@ def search_messages(
     workspace_id: str,
     q: str | None = Query(default=None, max_length=200),
     provider: str | None = Query(default=None),
+    account_id: str | None = Query(default=None),
     direction: str | None = Query(default=None, pattern="^(inbound|outbound)$"),
     after: datetime | None = None,
     before: datetime | None = None,
@@ -53,6 +54,8 @@ def search_messages(
     )
     if provider:
         statement = statement.where(Message.provider == provider)
+    if account_id:
+        statement = statement.where(ConnectedAccount.id == account_id)
     if direction:
         statement = statement.where(Message.direction == direction)
     if after:
