@@ -160,7 +160,7 @@ def request_password_reset(payload: ResetRequestInput, request: Request, db: Ses
     email = _email(payload.email)
     client_ip = _client_ip(request)
     if not check_auth_rate_limit(db, "password-reset", email, client_ip, ip_limit=30, pair_limit=3):
-        return {"message": "If an eligible account exists, password reset instructions will be sent."}
+        return {"message": "If an eligible account exists, password reset instructions will be sent. If you requested a reset recently, check your inbox and wait two minutes before trying again."}
     user = db.scalar(select(User).where(User.email == email).with_for_update())
     if user and user.password_hash:
         now = datetime.now(timezone.utc)
@@ -176,7 +176,7 @@ def request_password_reset(payload: ResetRequestInput, request: Request, db: Ses
             token = _new_token(db, user, "reset", timedelta(minutes=30))
             db.commit()
             _send_link(user, token, "reset")
-    return {"message": "If an eligible account exists, password reset instructions will be sent."}
+    return {"message": "If an eligible account exists, password reset instructions will be sent. If you requested a reset recently, check your inbox and wait two minutes before trying again."}
 
 
 @router.post("/password-reset/complete")
