@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     meta_app_secret: str = ""
     meta_oauth_redirect_uri: str = "http://localhost:8000/v1/connections/meta/callback"
     webhook_verify_token: str = ""
+    brevo_api_key: str = ""
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_username: str = ""
