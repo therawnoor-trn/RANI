@@ -40,7 +40,6 @@ export async function GET(request: NextRequest) {
       body: item.body,
       direction: item.direction,
       timestamp: item.timestamp,
-      subject: item.provider === "gmail" ? item.thread_id : undefined,
     })));
   } catch {
     return NextResponse.json({ error: "Could not reach the RANI API" }, { status: 502 });
