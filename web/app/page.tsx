@@ -44,6 +44,7 @@ export default function Home() {
   const [workspaceLoading, setWorkspaceLoading] = useState(true);
   const [workspaceChoices, setWorkspaceChoices] = useState<WorkspaceChoice[]>([]);
   const [selectedWorkspace, setSelectedWorkspace] = useState("");
+  const [workspaceSelectionReady, setWorkspaceSelectionReady] = useState(false);
   const [workspaceSwitching, setWorkspaceSwitching] = useState(false);
   const [liveMessages, setLiveMessages] = useState<LiveMessage[]>([]);
   const [messagesLoading, setMessagesLoading] = useState(false);
@@ -153,7 +154,8 @@ export default function Home() {
           if (response.ok && !cancelled) setSelectedWorkspace(items[0].id);
         }
       }
-    }).catch(() => { if (!cancelled) setWorkspaceChoices([]); });
+      if (!cancelled) setWorkspaceSelectionReady(true);
+    }).catch(() => { if (!cancelled) { setWorkspaceChoices([]); setWorkspaceSelectionReady(true); } });
     return () => { cancelled = true; };
   }, []);
   async function switchWorkspace(id: string) {
@@ -168,6 +170,7 @@ export default function Home() {
     finally { setWorkspaceSwitching(false); }
   }
   useEffect(() => {
+    if (!workspaceSelectionReady) return;
     let activeRequest = true;
     fetch("/api/rani/summary", { cache: "no-store" })
       .then(async (response) => {
@@ -178,7 +181,7 @@ export default function Home() {
       .catch(() => { if (activeRequest) setWorkspace({ mode: "unavailable", reason: "The RANI API could not be reached." }); })
       .finally(() => { if (activeRequest) setWorkspaceLoading(false); });
     return () => { activeRequest = false; };
-  }, [selectedWorkspace]);
+  }, [selectedWorkspace, workspaceSelectionReady]);
   useEffect(() => {
     if (section !== "Activity") return;
     let cancelled = false;
