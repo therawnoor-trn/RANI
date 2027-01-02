@@ -180,6 +180,7 @@ export default function Home() {
     return () => { activeRequest = false; };
   }, [selectedWorkspace]);
   useEffect(() => {
+    if (section !== "Activity") return;
     let cancelled = false;
     fetch("/api/rani/activity", { cache: "no-store" }).then(async (response) => {
       const data = await response.json();
@@ -190,8 +191,9 @@ export default function Home() {
       }
     }).catch(() => { if (!cancelled) setActivityMode("unavailable"); });
     return () => { cancelled = true; };
-  }, [selectedWorkspace]);
+  }, [section, selectedWorkspace]);
   useEffect(() => {
+    if (section !== "Notifications") return;
     let cancelled = false;
     fetch("/api/rani/notifications", { cache: "no-store" }).then(async (response) => {
       const data = await response.json();
@@ -204,7 +206,7 @@ export default function Home() {
       if (!cancelled) setNotificationPrefs({ enabled: prefs.enabled !== false, categories: { approvals: prefs.categories?.approvals !== false, delivery: prefs.categories?.delivery !== false, webhooks: prefs.categories?.webhooks !== false, connections: prefs.categories?.connections !== false } });
     }).catch(() => { /* Preferences remain at safe defaults when unavailable. */ });
     return () => { cancelled = true; };
-  }, [selectedWorkspace]);
+  }, [section, selectedWorkspace]);
 
   const liveConversations = workspace.mode === "live" ? (workspace.conversations ?? []).map((item) => ({
     id: item.id, accountId: item.account_id, participantId: item.participant_id, gmailSubject: item.gmail_subject, gmailReplyReady: item.gmail_reply_ready, channel: item.provider, initials: (item.participant_name || item.participant_id || "?").slice(0, 2).toUpperCase(),
