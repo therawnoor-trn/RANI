@@ -1080,6 +1080,51 @@ def test_unified_message_search_filters_across_providers_and_paginates(client):
     assert account_filtered.json()["items"][0]["account_id"] == "search-telegram"
 
 
+
+
+
+def test_unified_message_search_treats_like_metacharacters_as_literal_text(client):
+    from datetime import datetime, timezone
+    from app.models.conversation import Conversation, Message
+
+    db = app.state.test_session_factory()
+    now = datetime.now(timezone.utc)
+    db.add(ConnectedAccount(id="search-literal", workspace_id="w1", provider="telegram",
+        provider_account_id="search-literal-owner", status="connected"))
+    db.flush()
+    db.add(Conversation(id="search-literal-conv", workspace_id="w1", connected_account_id="search-literal",
+        provider="telegram", provider_thread_id="literal-thread", participant_id="123",
+        participant_name="Literal Search", last_message_at=now, last_message_preview="literal %_ token"))
+    db.flush()
+    db.add_all([
+        Message(id="search-literal-match", workspace_id="w1", conversation_id="search-literal-conv",
+            connected_account_id="search-literal", provider="telegram", provider_message_id="literal-1",
+            direction="inbound", sender_id="123", body="contains literal %_ token", content_type="text",
+            provider_timestamp=now, raw_metadata={}),
+        Message(id="search-literal-nonmatch", workspace_id="w1", conversation_id="search-literal-conv",
+            connected_account_id="search-literal", provider="telegram", provider_message_id="literal-2",
+            direction="inbound", sender_id="123", body="contains literal XY token", content_type="text",
+            provider_timestamp=now, raw_metadata={}),
+    ])
+    db.commit()
+    db.close()
+
+    response = client.get("/v1/messages/search", params={"workspace_id": "w1", "q": "%_"}, headers=HEADERS)
+    assert response.status_code == 200, response.text
+    assert [item["id"] for item in response.json()["items"]] == ["search-literal-match"]
+
+
+def test_unified_message_search_rejects_invalid_provider_and_date_range(client):
+    invalid_provider = client.get("/v1/messages/search?workspace_id=w1&provider=unknown", headers=HEADERS)
+    assert invalid_provider.status_code == 422
+
+    invalid_dates = client.get(
+        "/v1/messages/search?workspace_id=w1&after=2027-01-02T12:00:00Z&before=2027-01-02T11:00:00Z",
+        headers=HEADERS,
+    )
+    assert invalid_dates.status_code == 422
+
+
 def test_unified_message_search_enforces_workspace_membership(client):
     response = client.get("/v1/messages/search?workspace_id=w2", headers=HEADERS)
     assert response.status_code == 404
