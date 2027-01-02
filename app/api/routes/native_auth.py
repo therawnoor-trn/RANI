@@ -156,7 +156,7 @@ def login(payload: LoginInput, request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/password-reset/request", status_code=202)
-def request_password_reset(payload: ResetRequestInput, request: Request, db: Session = Depends(get_db), background_tasks: BackgroundTasks | None = None):
+def request_password_reset(payload: ResetRequestInput, request: Request, db: Session = Depends(get_db), background_tasks: BackgroundTasks = None):
     email = _email(payload.email)
     client_ip = _client_ip(request)
     if not check_auth_rate_limit(db, "password-reset", email, client_ip, ip_limit=30, pair_limit=3):
