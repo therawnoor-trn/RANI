@@ -88,3 +88,27 @@ def test_oidc_handoff_uses_script_hash_instead_of_unsafe_inline_csp():
     source = (Path(__file__).resolve().parents[1] / "app/api/routes/auth.py").read_text()
     assert "script-src 'sha256-D8bn6h210xcqw719xwk6nnIRUHefocmT+xRsm6lNVnY='" in source
     assert "script-src 'unsafe-inline'" not in source
+
+
+def test_oidc_will_not_auto_link_an_unverified_password_account():
+    from app.api.routes.auth import _find_oidc_email_account
+    from app.models.identity import User
+    account = User(id="native-user", email="claimed@example.com", password_hash="stored-password-hash", email_verified_at=None)
+    class FakeDB:
+        def scalar(self, statement):
+            return account
+    with pytest.raises(HTTPException) as rejected:
+        _find_oidc_email_account(FakeDB(), "claimed@example.com")
+    assert rejected.value.status_code == 409
+    assert "cannot be linked automatically" in rejected.value.detail
+
+
+def test_oidc_can_find_an_already_verified_password_account_for_linking():
+    from app.api.routes.auth import _find_oidc_email_account
+    from app.models.identity import User
+    from datetime import datetime, timezone
+    account = User(id="verified-user", email="verified@example.com", password_hash="stored-password-hash", email_verified_at=datetime.now(timezone.utc))
+    class FakeDB:
+        def scalar(self, statement):
+            return account
+    assert _find_oidc_email_account(FakeDB(), "verified@example.com") is account

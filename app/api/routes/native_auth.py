@@ -1,5 +1,6 @@
 """Native email/password account lifecycle for RANI."""
 from datetime import datetime, timedelta, timezone
+from ipaddress import ip_address
 from uuid import uuid4
 from hashlib import sha256
 from secrets import token_urlsafe
@@ -18,6 +19,7 @@ from app.services.passwords import hash_password, verify_password
 from app.services.sessions import issue_session
 from app.services.account_mail import send_account_email
 from app.services.onboarding import ensure_personal_workspace
+from app.services.login_rate_limit import check_auth_rate_limit, check_login_rate_limit, clear_login_email_bucket
 
 router = APIRouter(prefix="/v1/auth", tags=["native authentication"], dependencies=[Depends(require_api_key)])
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
@@ -42,6 +44,14 @@ class ResetCompleteInput(BaseModel):
     password: str = Field(min_length=12, max_length=1024)
 
 
+def _client_ip(request: Request) -> str:
+    for candidate in (request.headers.get("x-rani-client-ip"), request.headers.get("x-real-ip")):
+        if candidate:
+            try:
+                return str(ip_address(candidate.strip()))
+            except ValueError:
+                continue
+    return request.client.host if request.client else "unknown"
 def _email(value: str) -> str:
     value = value.strip().lower()
     if not EMAIL_RE.fullmatch(value):
@@ -73,10 +83,13 @@ def _send_link(user: User, token: str, purpose: str) -> bool:
 @router.post("/register", status_code=201)
 def register(payload: RegisterInput, request: Request, db: Session = Depends(get_db)):
     email = _email(payload.email)
+    client_ip = _client_ip(request)
+    if not check_auth_rate_limit(db, "register", email, client_ip, ip_limit=30, pair_limit=5):
+        raise HTTPException(status_code=429, detail="Too many account creation attempts. Try again later.")
     if db.scalar(select(User.id).where(User.email == email)):
-        raise HTTPException(status_code=409, detail="An account with this email already exists. Sign in instead.")
+        raise HTTPException(status_code=409, detail="Unable to create account with these details.")
     user = User(id=str(uuid4()), email=email, display_name=(payload.display_name or "").strip()[:160] or None,
-        password_hash=hash_password(payload.password), email_verified_at=datetime.now(timezone.utc), failed_login_attempts=0)
+        password_hash=hash_password(payload.password), email_verified_at=None, failed_login_attempts=0)
     db.add(user)
     try:
         db.flush()
@@ -122,34 +135,32 @@ def verify_email(payload: TokenInput, db: Session = Depends(get_db)):
 @router.post("/login")
 def login(payload: LoginInput, request: Request, db: Session = Depends(get_db)):
     email = _email(payload.email)
-    user = db.scalar(select(User).where(User.email == email).with_for_update())
+    client_ip = _client_ip(request)
+    if not check_login_rate_limit(db, email, client_ip):
+        raise HTTPException(status_code=429, detail="Too many sign-in attempts. Wait a few minutes and try again.")
+    user = db.scalar(select(User).where(User.email == email))
     # Perform a dummy scrypt check for unknown users to reduce timing-based enumeration.
     if user is None or not user.password_hash:
         hash_password("dummy-password-never-used")
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
     now = datetime.now(timezone.utc)
-    locked = user.locked_until
-    if locked and (locked if locked.tzinfo else locked.replace(tzinfo=timezone.utc)) > now:
-        raise HTTPException(status_code=429, detail="Too many attempts. Try again later.")
     if not verify_password(payload.password, user.password_hash):
-        # Atomic counter update prevents concurrent failed attempts from being lost.
-        next_attempt = User.failed_login_attempts + 1
-        db.execute(update(User).where(User.id == user.id).values(
-            failed_login_attempts=case((next_attempt >= 8, 0), else_=next_attempt),
-            locked_until=case((next_attempt >= 8, now + timedelta(minutes=15)), else_=User.locked_until),
-        ).execution_options(synchronize_session=False))
         db.commit()
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
     user.failed_login_attempts = 0
     user.locked_until = None
-    token, session = issue_session(db, user.id, user_agent=request.headers.get("user-agent"), ip_hint=request.client.host if request.client else None)
+    clear_login_email_bucket(db, email, client_ip)
+    token, session = issue_session(db, user.id, user_agent=request.headers.get("user-agent"), ip_hint=client_ip)
     db.commit()
     return {"session_token": token, "expires_at": session.expires_at, "user": {"id": user.id, "email": user.email, "display_name": user.display_name}}
 
 
 @router.post("/password-reset/request", status_code=202)
-def request_password_reset(payload: ResetRequestInput, db: Session = Depends(get_db)):
+def request_password_reset(payload: ResetRequestInput, request: Request, db: Session = Depends(get_db)):
     email = _email(payload.email)
+    client_ip = _client_ip(request)
+    if not check_auth_rate_limit(db, "password-reset", email, client_ip, ip_limit=30, pair_limit=3):
+        return {"message": "If an eligible account exists, password reset instructions will be sent. If you requested a reset recently, check your inbox and wait two minutes before trying again."}
     user = db.scalar(select(User).where(User.email == email).with_for_update())
     if user and user.password_hash:
         now = datetime.now(timezone.utc)
@@ -165,7 +176,7 @@ def request_password_reset(payload: ResetRequestInput, db: Session = Depends(get
             token = _new_token(db, user, "reset", timedelta(minutes=30))
             db.commit()
             _send_link(user, token, "reset")
-    return {"message": "If an eligible account exists, password reset instructions will be sent."}
+    return {"message": "If an eligible account exists, password reset instructions will be sent. If you requested a reset recently, check your inbox and wait two minutes before trying again."}
 
 
 @router.post("/password-reset/complete")

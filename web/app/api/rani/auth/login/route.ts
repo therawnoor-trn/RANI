@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { hasSameOrigin } from "@/lib/request-security";
+import { hasSameOrigin, trustedClientIpHeader } from "@/lib/request-security";
 export const dynamic = "force-dynamic";
 export async function POST(request: NextRequest) {
   if (!hasSameOrigin(request)) return NextResponse.json({ error: "Cross-origin sign-in rejected" }, { status: 403 });
@@ -10,7 +10,7 @@ export async function POST(request: NextRequest) {
   try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid request" }, { status: 400 }); }
   if (typeof body.email !== "string" || typeof body.password !== "string" || body.email.length > 320 || body.password.length > 1024) return NextResponse.json({ error: "Enter your email and password" }, { status: 422 });
   try {
-    const login = await fetch(`${root}/v1/auth/login`, { method: "POST", headers: { "X-API-Key": apiKey, "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store" });
+    const login = await fetch(`${root}/v1/auth/login`, { method: "POST", headers: { "X-API-Key": apiKey, "Content-Type": "application/json", ...trustedClientIpHeader(request) }, body: JSON.stringify(body), cache: "no-store" });
     const data = await login.json();
     if (!login.ok) return NextResponse.json({ error: data.detail || "Sign-in failed" }, { status: login.status });
     if (typeof data.session_token !== "string" || typeof data.expires_at !== "string") return NextResponse.json({ error: "Invalid sign-in response" }, { status: 502 });

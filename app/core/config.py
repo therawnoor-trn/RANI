@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     app_name: str = "RANI API"
     environment: str = "development"
     database_url: str = "sqlite:///./omni_dev.db"
+    migration_database_url: str = ""
     api_key: str = "dev-only-change-me"
     allow_dev_actor_header: bool = True
     app_secret: str = "dev-only-change-this-secret"
@@ -27,6 +28,7 @@ class Settings(BaseSettings):
     meta_app_secret: str = ""
     meta_oauth_redirect_uri: str = "http://localhost:8000/v1/connections/meta/callback"
     webhook_verify_token: str = ""
+    brevo_api_key: str = ""
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_username: str = ""
@@ -70,7 +72,7 @@ class Settings(BaseSettings):
             if any(oidc_values) and not self.oidc_redirect_uri.startswith("https://"):
                 problems.append("RANI_OIDC_REDIRECT_URI must use HTTPS when OIDC is enabled")
             if not all((self.smtp_host, self.smtp_from, self.smtp_username, self.smtp_password)):
-                problems.append("SMTP host, authenticated credentials, and verified sender are required for account verification and recovery")
+                problems.append("SMTP host, authenticated credentials, and verified sender are required for password recovery")
             if self.smtp_port not in (587, 2525):
                 problems.append("RANI_SMTP_PORT must be 587 or 2525")
             if not self.smtp_starttls:

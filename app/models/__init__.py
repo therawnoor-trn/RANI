@@ -24,3 +24,6 @@ from app.models.worker_heartbeat import WorkerHeartbeat
 __all__ += ["WorkerHeartbeat"]
 from app.models.account_token import AccountToken
 __all__ += ["AccountToken"]
+
+from app.models.auth_login_attempt import AuthLoginAttempt
+__all__ += ["AuthLoginAttempt"]

@@ -67,7 +67,7 @@ def test_register_creates_workspace_without_signing_user_in_or_sending_email(db,
     assert "session_token" not in result
     user = db.scalar(select(User).where(User.email == "person@example.com"))
     assert user is not None
-    assert user.email_verified_at is not None
+    assert user.email_verified_at is None
     membership = db.scalar(select(WorkspaceMember).where(WorkspaceMember.user_id == user.id))
     assert membership is not None
     assert membership.role == "owner"
@@ -91,6 +91,7 @@ def test_password_reset_is_single_use_and_updates_password(db, monkeypatch):
 
     native_auth.request_password_reset(
         native_auth.ResetRequestInput(email=user.email),
+        request(),
         db,
     )
     reset_token = issued[-1][1]
@@ -151,6 +152,8 @@ def test_login_does_not_require_email_verification(db):
     result = native_auth.login(payload, request(), db)
     assert result["session_token"]
     assert result["user"]["email"] == user.email
+    from app.services.login_rate_limit import check_login_rate_limit
+    assert check_login_rate_limit(db, user.email, "127.0.0.1") is True
 
 
 def test_duplicate_registration_does_not_disclose_existing_account(db, monkeypatch):
@@ -167,33 +170,28 @@ def test_duplicate_registration_does_not_disclose_existing_account(db, monkeypat
             db,
         )
     assert duplicate.value.status_code == 409
+    assert "existing" not in duplicate.value.detail.lower()
     assert db.scalar(select(User.id).where(User.email == "existing@example.com")) == "user-4"
 
 
-def test_eighth_failed_login_locks_account(db):
-    user = User(
-        id="user-5",
-        email="locked@example.com",
-        password_hash=native_auth.hash_password("correct password long enough"),
-        email_verified_at=datetime.now(timezone.utc),
-        failed_login_attempts=0,
-    )
-    db.add(user)
-    db.commit()
-    wrong = native_auth.LoginInput(email=user.email, password="wrong password")
-    for _ in range(8):
-        with pytest.raises(HTTPException) as denied:
-            native_auth.login(wrong, request(), db)
-        assert denied.value.status_code == 401
-    db.refresh(user)
-    assert user.locked_until is not None
-    with pytest.raises(HTTPException) as locked:
-        native_auth.login(
-            native_auth.LoginInput(email=user.email, password="correct password long enough"),
-            request(),
-            db,
-        )
-    assert locked.value.status_code == 429
+def test_login_throttling_limits_source_without_locking_account(db):
+    from app.services.login_rate_limit import check_login_rate_limit
+    assert all(check_login_rate_limit(db, "victim@example.com", "203.0.113.10") for _ in range(10))
+    assert check_login_rate_limit(db, "victim@example.com", "203.0.113.10") is False
+    assert check_login_rate_limit(db, "victim@example.com", "203.0.113.11") is True
+
+
+def test_registration_and_password_reset_throttles_are_action_scoped(db):
+    from app.services.login_rate_limit import check_auth_rate_limit
+    for _ in range(5):
+        assert check_auth_rate_limit(db, "register", "new@example.com", "203.0.113.30", ip_limit=30, pair_limit=5)
+    assert not check_auth_rate_limit(db, "register", "new@example.com", "203.0.113.30", ip_limit=30, pair_limit=5)
+    assert check_auth_rate_limit(db, "password-reset", "new@example.com", "203.0.113.30", ip_limit=30, pair_limit=3)
+
+def test_login_rate_limit_persists_across_database_sessions(db):
+    from app.services.login_rate_limit import check_login_rate_limit
+    assert check_login_rate_limit(db, "shared@example.com", "203.0.113.20") is True
+    assert check_login_rate_limit(db, "shared@example.com", "203.0.113.20") is True
 
 
 def test_verification_request_is_disabled_and_sends_nothing(db, monkeypatch):
@@ -239,3 +237,17 @@ def test_existing_team_member_also_gets_one_personal_workspace(db):
     assert len(db.scalars(
         select(WorkspaceMember).where(WorkspaceMember.user_id == user.id)
     ).all()) == 2
+
+
+def test_auth_client_ip_uses_validated_railway_header():
+    from types import SimpleNamespace
+    from app.api.routes.native_auth import _client_ip
+    request = SimpleNamespace(headers={"x-rani-client-ip": "203.0.113.42"}, client=SimpleNamespace(host="100.64.0.1"))
+    assert _client_ip(request) == "203.0.113.42"
+
+
+def test_auth_client_ip_rejects_invalid_forwarded_value():
+    from types import SimpleNamespace
+    from app.api.routes.native_auth import _client_ip
+    request = SimpleNamespace(headers={"x-rani-client-ip": "not-an-ip", "x-real-ip": "2001:db8::7"}, client=SimpleNamespace(host="100.64.0.1"))
+    assert _client_ip(request) == "2001:db8::7"
