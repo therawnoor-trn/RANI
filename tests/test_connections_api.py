@@ -1159,7 +1159,8 @@ def test_webhook_processing_failure_schedules_bounded_retry(client, monkeypatch)
     assert event.attempt_count == 1
     assert event.locked_at is None and event.lease_token is None
     assert event.last_error == "RuntimeError"
-    assert now + timedelta(seconds=10) <= event.available_at <= now + timedelta(seconds=20)
+    retry_at = event.available_at if event.available_at.tzinfo else event.available_at.replace(tzinfo=timezone.utc)
+    assert now + timedelta(seconds=10) <= retry_at <= now + timedelta(seconds=20)
     check.close()
 
 
