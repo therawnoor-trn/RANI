@@ -5,7 +5,7 @@ from uuid import uuid4
 from hashlib import sha256
 from secrets import token_urlsafe
 import re
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select, delete, update, case
 from sqlalchemy.orm import Session
@@ -156,7 +156,7 @@ def login(payload: LoginInput, request: Request, db: Session = Depends(get_db)):
 
 
 @router.post("/password-reset/request", status_code=202)
-def request_password_reset(payload: ResetRequestInput, request: Request, db: Session = Depends(get_db)):
+def request_password_reset(payload: ResetRequestInput, request: Request, db: Session = Depends(get_db), background_tasks: BackgroundTasks | None = None):
     email = _email(payload.email)
     client_ip = _client_ip(request)
     if not check_auth_rate_limit(db, "password-reset", email, client_ip, ip_limit=30, pair_limit=3):
@@ -175,7 +175,10 @@ def request_password_reset(payload: ResetRequestInput, request: Request, db: Ses
         if latest_created is None or latest_created <= now - timedelta(minutes=2):
             token = _new_token(db, user, "reset", timedelta(minutes=30))
             db.commit()
-            _send_link(user, token, "reset")
+            if background_tasks is not None:
+                background_tasks.add_task(_send_link, user, token, "reset")
+            else:
+                _send_link(user, token, "reset")
     return {"message": "If an eligible account exists, password reset instructions will be sent."}
 
 
