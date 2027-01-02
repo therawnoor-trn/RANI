@@ -1019,3 +1019,229 @@ def test_webhook_worker_workspace_rotation_is_fair_and_stable():
     assert _rotate_workspace_ids(workspaces, "w-c", limit=2) == ["w-a", "w-b"]
     assert _rotate_workspace_ids(workspaces, "w-missing", limit=2) == ["w-a", "w-b"]
     assert _rotate_workspace_ids([], "w-a") == []
+
+
+
+def test_unified_message_search_filters_across_providers_and_paginates(client):
+    from datetime import datetime, timezone, timedelta
+    from app.models.conversation import Conversation, Message
+    db = app.state.test_session_factory()
+    now = datetime.now(timezone.utc)
+    accounts = [
+        ConnectedAccount(id="search-gmail", workspace_id="w1", provider="gmail",
+            provider_account_id="search-owner@example.com", status="connected"),
+        ConnectedAccount(id="search-telegram", workspace_id="w1", provider="telegram",
+            provider_account_id="search-bot", status="connected"),
+    ]
+    db.add_all(accounts)
+    db.flush()
+    conversations = [
+        Conversation(id="search-conv-g", workspace_id="w1", connected_account_id="search-gmail",
+            provider="gmail", provider_thread_id="gmail-thread", participant_id="client@example.net",
+            participant_name="Northwind Client", last_message_at=now, last_message_preview="Campaign launch"),
+        Conversation(id="search-conv-t", workspace_id="w1", connected_account_id="search-telegram",
+            provider="telegram", provider_thread_id="telegram-chat", participant_id="123",
+            participant_name="Northwind Team", last_message_at=now - timedelta(minutes=1),
+            last_message_preview="Campaign feedback"),
+    ]
+    db.add_all(conversations)
+    db.flush()
+    db.add_all([
+        Message(id="search-msg-g", workspace_id="w1", conversation_id="search-conv-g",
+            connected_account_id="search-gmail", provider="gmail", provider_message_id="g-1",
+            direction="inbound", sender_id="client@example.net", body="Campaign launch details",
+            content_type="text", provider_timestamp=now, raw_metadata={}),
+        Message(id="search-msg-t", workspace_id="w1", conversation_id="search-conv-t",
+            connected_account_id="search-telegram", provider="telegram", provider_message_id="t-1",
+            direction="inbound", sender_id="123", body="Campaign feedback received",
+            content_type="text", provider_timestamp=now - timedelta(minutes=1), raw_metadata={}),
+    ])
+    db.commit()
+    db.close()
+
+    response = client.get("/v1/messages/search?workspace_id=w1&q=Campaign&limit=1",
+        headers=HEADERS)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert len(data["items"]) == 1
+    assert data["has_more"] is True and data["next_offset"] == 1
+    assert data["items"][0]["provider"] == "gmail"
+
+    second = client.get("/v1/messages/search?workspace_id=w1&q=Campaign&provider=telegram",
+        headers=HEADERS)
+    assert second.status_code == 200
+    assert len(second.json()["items"]) == 1
+    assert second.json()["items"][0]["provider"] == "telegram"
+
+    account_filtered = client.get("/v1/messages/search?workspace_id=w1&q=Campaign&account_id=search-telegram",
+        headers=HEADERS)
+    assert account_filtered.status_code == 200
+    assert len(account_filtered.json()["items"]) == 1
+    assert account_filtered.json()["items"][0]["account_id"] == "search-telegram"
+
+
+
+
+
+def test_unified_message_search_treats_like_metacharacters_as_literal_text(client):
+    from datetime import datetime, timezone
+    from app.models.conversation import Conversation, Message
+
+    db = app.state.test_session_factory()
+    now = datetime.now(timezone.utc)
+    db.add(ConnectedAccount(id="search-literal", workspace_id="w1", provider="telegram",
+        provider_account_id="search-literal-owner", status="connected"))
+    db.flush()
+    db.add(Conversation(id="search-literal-conv", workspace_id="w1", connected_account_id="search-literal",
+        provider="telegram", provider_thread_id="literal-thread", participant_id="123",
+        participant_name="Literal Search", last_message_at=now, last_message_preview="literal %_ token"))
+    db.flush()
+    db.add_all([
+        Message(id="search-literal-match", workspace_id="w1", conversation_id="search-literal-conv",
+            connected_account_id="search-literal", provider="telegram", provider_message_id="literal-1",
+            direction="inbound", sender_id="123", body="contains literal %_ token", content_type="text",
+            provider_timestamp=now, raw_metadata={}),
+        Message(id="search-literal-nonmatch", workspace_id="w1", conversation_id="search-literal-conv",
+            connected_account_id="search-literal", provider="telegram", provider_message_id="literal-2",
+            direction="inbound", sender_id="123", body="contains literal XY token", content_type="text",
+            provider_timestamp=now, raw_metadata={}),
+    ])
+    db.commit()
+    db.close()
+
+    response = client.get("/v1/messages/search", params={"workspace_id": "w1", "q": "%_"}, headers=HEADERS)
+    assert response.status_code == 200, response.text
+    assert [item["id"] for item in response.json()["items"]] == ["search-literal-match"]
+
+
+def test_unified_message_search_rejects_invalid_provider_and_date_range(client):
+    invalid_provider = client.get("/v1/messages/search?workspace_id=w1&provider=unknown", headers=HEADERS)
+    assert invalid_provider.status_code == 422
+
+    invalid_dates = client.get(
+        "/v1/messages/search?workspace_id=w1&after=2027-01-02T12:00:00Z&before=2027-01-02T11:00:00Z",
+        headers=HEADERS,
+    )
+    assert invalid_dates.status_code == 422
+
+
+def test_unified_message_search_enforces_workspace_membership(client):
+    response = client.get("/v1/messages/search?workspace_id=w2", headers=HEADERS)
+    assert response.status_code == 404
+
+
+
+def test_webhook_processing_failure_schedules_bounded_retry(client, monkeypatch):
+    from datetime import datetime, timezone, timedelta
+    from app.models.audit import InboundEvent
+    from app.services import conversation_ingest
+
+    db = app.state.test_session_factory()
+    db.add(ConnectedAccount(id="tg-retry", workspace_id="w1", provider="telegram",
+        provider_account_id="retry-bot", status="connected"))
+    db.flush()
+    db.add(InboundEvent(id="evt-retry", workspace_id="w1", connected_account_id="tg-retry",
+        provider="telegram", provider_event_id="retry-event", payload={},
+        processing_status="pending", attempt_count=0, available_at=datetime.now(timezone.utc)))
+    db.commit()
+
+    def fail_normalization(_db, _event):
+        raise RuntimeError("private provider detail")
+
+    monkeypatch.setattr(conversation_ingest, "normalize_event", fail_normalization)
+    assert conversation_ingest.process_pending_events(db, "w1") == 0
+    db.close()
+
+    check = app.state.test_session_factory()
+    event = check.get(InboundEvent, "evt-retry")
+    now = datetime.now(timezone.utc)
+    assert event.processing_status == "pending"
+    assert event.attempt_count == 1
+    assert event.locked_at is None and event.lease_token is None
+    assert event.last_error == "RuntimeError"
+    retry_at = event.available_at if event.available_at.tzinfo else event.available_at.replace(tzinfo=timezone.utc)
+    assert now + timedelta(seconds=10) <= retry_at <= now + timedelta(seconds=20)
+    check.close()
+
+
+def test_webhook_processing_moves_eighth_failure_to_dead_letter(client, monkeypatch):
+    from datetime import datetime, timezone
+    from app.models.audit import InboundEvent
+    from app.services import conversation_ingest
+
+    db = app.state.test_session_factory()
+    db.add(ConnectedAccount(id="tg-retry-limit", workspace_id="w1", provider="telegram",
+        provider_account_id="retry-limit-bot", status="connected"))
+    db.flush()
+    db.add(InboundEvent(id="evt-retry-limit", workspace_id="w1", connected_account_id="tg-retry-limit",
+        provider="telegram", provider_event_id="retry-limit-event", payload={},
+        processing_status="pending", attempt_count=7, available_at=datetime.now(timezone.utc)))
+    db.commit()
+
+    monkeypatch.setattr(conversation_ingest, "normalize_event",
+        lambda _db, _event: (_ for _ in ()).throw(RuntimeError("private provider detail")))
+    assert conversation_ingest.process_pending_events(db, "w1") == 0
+    db.close()
+
+    check = app.state.test_session_factory()
+    event = check.get(InboundEvent, "evt-retry-limit")
+    assert event.processing_status == "dead"
+    assert event.attempt_count == 8
+    assert event.locked_at is None and event.lease_token is None
+    assert event.last_error == "RuntimeError"
+    check.close()
+
+
+def test_expired_webhook_lease_reclaim_fences_out_previous_worker(client):
+    from datetime import datetime, timezone, timedelta
+    from sqlalchemy import update
+    from app.models.audit import InboundEvent
+    from app.services.conversation_ingest import claim_pending_events
+
+    db = app.state.test_session_factory()
+    db.add(ConnectedAccount(id="tg-fenced", workspace_id="w1", provider="telegram",
+        provider_account_id="fenced-bot", status="connected"))
+    db.flush()
+    db.add(InboundEvent(id="evt-fenced", workspace_id="w1", connected_account_id="tg-fenced",
+        provider="telegram", provider_event_id="fenced-event", payload={},
+        processing_status="pending", available_at=datetime.now(timezone.utc)))
+    db.commit()
+
+    first = claim_pending_events(db, "w1", limit=1)
+    assert len(first) == 1
+    old_token = first[0][1]
+    event = db.get(InboundEvent, "evt-fenced")
+    event.locked_at = datetime.now(timezone.utc) - timedelta(minutes=10)
+    db.commit()
+
+    second = claim_pending_events(db, "w1", limit=1)
+    assert len(second) == 1
+    new_token = second[0][1]
+    assert new_token != old_token
+
+    stale_finalize = db.execute(update(InboundEvent).where(
+        InboundEvent.id == "evt-fenced",
+        InboundEvent.processing_status == "processing",
+        InboundEvent.lease_token == old_token,
+    ).values(processing_status="processed"))
+    db.commit()
+    assert stale_finalize.rowcount == 0
+    current = db.get(InboundEvent, "evt-fenced")
+    assert current.processing_status == "processing"
+    assert current.lease_token == new_token
+    db.close()
+
+
+def test_whatsapp_webhook_verification_returns_plain_text_challenge(client, monkeypatch):
+    monkeypatch.setattr(settings, "webhook_verify_token", "verify-secret")
+    response = client.get(
+        "/v1/connections/webhooks/whatsapp",
+        params={
+            "hub.mode": "subscribe",
+            "hub.verify_token": "verify-secret",
+            "hub.challenge": "challenge-value-123",
+        },
+    )
+    assert response.status_code == 200
+    assert response.text == "challenge-value-123"
+    assert response.headers["content-type"].startswith("text/plain")

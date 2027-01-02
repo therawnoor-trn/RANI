@@ -433,8 +433,8 @@ async def receive_meta_webhook(request: __import__('fastapi').Request, db: Sessi
 
 @public_router.get("/webhooks/whatsapp")
 def verify_whatsapp_webhook(mode: str | None = Query(default=None, alias="hub.mode"), token: str | None = Query(default=None, alias="hub.verify_token"), challenge: str | None = Query(default=None, alias="hub.challenge")):
-    if mode == "subscribe" and settings.webhook_verify_token and token == settings.webhook_verify_token:
-        return int(challenge or "0")
+    if mode == "subscribe" and settings.webhook_verify_token and hmac.compare_digest(token or "", settings.webhook_verify_token):
+        return PlainTextResponse(challenge or "")
     raise HTTPException(status_code=403, detail="Webhook verification failed")
 
 @public_router.post("/webhooks/whatsapp")
