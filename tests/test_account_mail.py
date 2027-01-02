@@ -8,6 +8,7 @@ from app.services import account_mail
 
 
 def configure_api(monkeypatch):
+    # The API key is provided by the staging service environment.
     monkeypatch.setattr(settings, "brevo_api_key", "test-brevo-key")
     monkeypatch.setattr(settings, "smtp_from", "RANI <hello@example.com>")
 
