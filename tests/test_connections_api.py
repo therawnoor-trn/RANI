@@ -1019,3 +1019,61 @@ def test_webhook_worker_workspace_rotation_is_fair_and_stable():
     assert _rotate_workspace_ids(workspaces, "w-c", limit=2) == ["w-a", "w-b"]
     assert _rotate_workspace_ids(workspaces, "w-missing", limit=2) == ["w-a", "w-b"]
     assert _rotate_workspace_ids([], "w-a") == []
+
+
+
+def test_unified_message_search_filters_across_providers_and_paginates(client):
+    from datetime import datetime, timezone, timedelta
+    from app.models.conversation import Conversation, Message
+    db = app.state.test_session_factory()
+    now = datetime.now(timezone.utc)
+    accounts = [
+        ConnectedAccount(id="search-gmail", workspace_id="w1", provider="gmail",
+            provider_account_id="search-owner@example.com", status="connected"),
+        ConnectedAccount(id="search-telegram", workspace_id="w1", provider="telegram",
+            provider_account_id="search-bot", status="connected"),
+    ]
+    db.add_all(accounts)
+    db.flush()
+    conversations = [
+        Conversation(id="search-conv-g", workspace_id="w1", connected_account_id="search-gmail",
+            provider="gmail", provider_thread_id="gmail-thread", participant_id="client@example.net",
+            participant_name="Northwind Client", last_message_at=now, last_message_preview="Campaign launch"),
+        Conversation(id="search-conv-t", workspace_id="w1", connected_account_id="search-telegram",
+            provider="telegram", provider_thread_id="telegram-chat", participant_id="123",
+            participant_name="Northwind Team", last_message_at=now - timedelta(minutes=1),
+            last_message_preview="Campaign feedback"),
+    ]
+    db.add_all(conversations)
+    db.flush()
+    db.add_all([
+        Message(id="search-msg-g", workspace_id="w1", conversation_id="search-conv-g",
+            connected_account_id="search-gmail", provider="gmail", provider_message_id="g-1",
+            direction="inbound", sender_id="client@example.net", body="Campaign launch details",
+            content_type="text", provider_timestamp=now, raw_metadata={}),
+        Message(id="search-msg-t", workspace_id="w1", conversation_id="search-conv-t",
+            connected_account_id="search-telegram", provider="telegram", provider_message_id="t-1",
+            direction="inbound", sender_id="123", body="Campaign feedback received",
+            content_type="text", provider_timestamp=now - timedelta(minutes=1), raw_metadata={}),
+    ])
+    db.commit()
+    db.close()
+
+    response = client.get("/v1/messages/search?workspace_id=w1&q=Campaign&limit=1",
+        headers=HEADERS)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert len(data["items"]) == 1
+    assert data["has_more"] is True and data["next_offset"] == 1
+    assert data["items"][0]["provider"] == "gmail"
+
+    second = client.get("/v1/messages/search?workspace_id=w1&q=Campaign&provider=telegram",
+        headers=HEADERS)
+    assert second.status_code == 200
+    assert len(second.json()["items"]) == 1
+    assert second.json()["items"][0]["provider"] == "telegram"
+
+
+def test_unified_message_search_enforces_workspace_membership(client):
+    response = client.get("/v1/messages/search?workspace_id=w2", headers=HEADERS)
+    assert response.status_code == 404
