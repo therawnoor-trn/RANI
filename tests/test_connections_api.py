@@ -1073,6 +1073,12 @@ def test_unified_message_search_filters_across_providers_and_paginates(client):
     assert len(second.json()["items"]) == 1
     assert second.json()["items"][0]["provider"] == "telegram"
 
+    account_filtered = client.get("/v1/messages/search?workspace_id=w1&q=Campaign&account_id=search-telegram",
+        headers=HEADERS)
+    assert account_filtered.status_code == 200
+    assert len(account_filtered.json()["items"]) == 1
+    assert account_filtered.json()["items"][0]["account_id"] == "search-telegram"
+
 
 def test_unified_message_search_enforces_workspace_membership(client):
     response = client.get("/v1/messages/search?workspace_id=w2", headers=HEADERS)
