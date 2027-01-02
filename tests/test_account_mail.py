@@ -1,50 +1,54 @@
-from email.message import EmailMessage
+from types import SimpleNamespace
 from unittest.mock import patch
 
-import smtplib
+import httpx
 
 from app.core.config import settings
-from app.services.account_mail import send_account_email
+from app.services import account_mail
 
 
-def configure_smtp(monkeypatch):
-    monkeypatch.setattr(settings, "smtp_host", "smtp-relay.brevo.com")
-    monkeypatch.setattr(settings, "smtp_port", 587)
-    monkeypatch.setattr(settings, "smtp_username", "smtp-login")
-    monkeypatch.setattr(settings, "smtp_password", "smtp-secret")
-    monkeypatch.setattr(settings, "smtp_from", "accounts@mail.example.com")
-    monkeypatch.setattr(settings, "smtp_starttls", True)
+def configure_api(monkeypatch):
+    monkeypatch.setattr(settings, "brevo_api_key", "test-brevo-key")
+    monkeypatch.setattr(settings, "smtp_from", "RANI <hello@example.com>")
 
 
-def test_account_email_uses_authenticated_starttls(monkeypatch):
-    configure_smtp(monkeypatch)
+def test_account_email_uses_brevo_https_api(monkeypatch):
+    configure_api(monkeypatch)
+    calls = []
+
+    def fake_post(url, **kwargs):
+        calls.append((url, kwargs))
+        return SimpleNamespace(status_code=201, raise_for_status=lambda: None)
+
+    monkeypatch.setattr(account_mail.httpx, "post", fake_post)
+    assert account_mail.send_account_email("person@example.com", "Reset password", "Use this link")
+    url, kwargs = calls[0]
+    assert url == account_mail.BREVO_EMAIL_URL
+    assert kwargs["headers"]["api-key"] == "test-brevo-key"
+    assert kwargs["json"] == {
+        "sender": {"name": "RANI", "email": "hello@example.com"},
+        "to": [{"email": "person@example.com"}],
+        "subject": "Reset password",
+        "textContent": "Use this link",
+    }
+    assert kwargs["timeout"] == 10.0
+
+
+def test_brevo_http_failure_returns_false_without_smtp_fallback(monkeypatch):
+    configure_api(monkeypatch)
+
+    def fail_post(*args, **kwargs):
+        request = httpx.Request("POST", account_mail.BREVO_EMAIL_URL)
+        response = httpx.Response(401, request=request)
+        raise httpx.HTTPStatusError("unauthorized", request=request, response=response)
+
+    monkeypatch.setattr(account_mail.httpx, "post", fail_post)
     with patch("app.services.account_mail.smtplib.SMTP") as smtp:
-        client = smtp.return_value.__enter__.return_value
-        assert send_account_email("person@example.com", "Verify RANI", "https://app.example.com/verify")
-        smtp.assert_called_once_with("smtp-relay.brevo.com", 587, timeout=12)
-        client.ehlo.assert_called()
-        client.starttls.assert_called_once_with()
-        assert client.ehlo.call_count == 2
-        client.login.assert_called_once_with("smtp-login", "smtp-secret")
-        sent = client.send_message.call_args.args[0]
-        assert isinstance(sent, EmailMessage)
-        assert sent["From"] == "accounts@mail.example.com"
-        assert sent["To"] == "person@example.com"
-        assert sent["Subject"] == "Verify RANI"
-
-
-def test_account_email_refuses_missing_smtp_credentials(monkeypatch):
-    configure_smtp(monkeypatch)
-    monkeypatch.setattr(settings, "smtp_password", "")
-    with patch("app.services.account_mail.smtplib.SMTP") as smtp:
-        assert not send_account_email("person@example.com", "Verify RANI", "body")
+        assert account_mail.send_account_email("person@example.com", "Reset password", "Use this link") is False
         smtp.assert_not_called()
 
 
-def test_account_email_reports_authentication_failure(monkeypatch):
-    configure_smtp(monkeypatch)
-    with patch("app.services.account_mail.smtplib.SMTP") as smtp:
-        client = smtp.return_value.__enter__.return_value
-        client.login.side_effect = smtplib.SMTPAuthenticationError(535, b"authentication failed")
-        assert not send_account_email("person@example.com", "Verify RANI", "body")
-        client.send_message.assert_not_called()
+def test_missing_sender_fails_closed(monkeypatch):
+    monkeypatch.setattr(settings, "smtp_from", "")
+    monkeypatch.setattr(settings, "brevo_api_key", "test-brevo-key")
+    assert account_mail.send_account_email("person@example.com", "Reset password", "Use this link") is False
