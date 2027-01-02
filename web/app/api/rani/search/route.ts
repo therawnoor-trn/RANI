@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
   }
 
   const params = new URLSearchParams({ workspace_id: cfg.workspaceId, q, limit: "50" });
-  for (const key of ["provider", "direction", "after", "before"] as const) {
+  for (const key of ["provider", "account_id", "direction", "after", "before"] as const) {
     const value = incoming.get(key)?.trim();
     if (value) params.set(key, value);
   }
